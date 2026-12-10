@@ -38,10 +38,15 @@ standalone atual evita acoplar o bootstrap a ela.
 
 ## Licença
 
+<p align="center">
+  <img src="assets/jurunense-logo.png" alt="Jurunense" width="120">
+</p>
+
 Apache-2.0 — veja [LICENSE](LICENSE). Permite uso, cópia, modificação e
 distribuição, inclusive comercial e na operação de serviços próprios,
 mantidos o aviso de copyright e esta licença; inclui proteção de patentes e
-não exige a abertura do código derivado.
+não exige a abertura do código derivado. A versão do logo em ANSI colorido
+está em [logo.ansi](logo.ansi) (`cat logo.ansi` no terminal).
 
 ## Diagnóstico do host
 
