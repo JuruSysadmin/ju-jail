@@ -25,7 +25,7 @@ ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
 | Implementado, smoke privilegiado passou | [Admissão local, reservas e TTL por sandbox](docs/resource-admission.md) |
 | Planejado | Guest Agent/vsock, execução de comandos no guest, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
 
-A infraestrutura até a Fase 5.3 foi aceita pelo PM. A correção de
+O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A capacidade de
 executar código isolado pelo produto e o SDK serão entregues nas fases
 correspondentes. A direção e o estado detalhado estão na

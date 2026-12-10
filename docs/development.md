@@ -172,9 +172,12 @@ Dependabot propõe atualizações semanais de módulos e Actions. Revise cada
 atualização e seus gates antes de integrar. Validação local de actionlint
 confere o workflow, enquanto o resultado remoto depende da execução do CI.
 
-Antes da entrega, revise o diff, registre as decisões e limitações e
-mantenha a história em `delivered` para revisão independente. O backlog
-agilemarkdown e suas views são locais conforme o `.gitignore`. Inspecione
-efeitos de versionamento dos rituais antes de executá-los. Commits e pushes
-dependem de autorização explícita. Sessões paralelas usam worktrees ou
-branches dedicadas e integram alterações após revisão.
+Use o [roadmap](roadmap.md) para escolher a próxima tarefa. Defina o
+objetivo e os critérios, inspecione o código, implemente e execute testes
+e quality gates. Em seguida, obtenha revisão independente, execute a
+integração real quando aplicável e apresente as evidências e limitações.
+Commits e pushes exigem autorização explícita. Sessões paralelas usam
+worktrees ou branches dedicadas e integram alterações após revisão.
+
+O histórico administrativo anterior foi arquivado localmente em
+`.project-history/`, fora do Git. As evidências técnicas ficam em `docs/`.

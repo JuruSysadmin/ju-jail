@@ -7,10 +7,9 @@ técnicas estão na [arquitetura](architecture.md).
 
 ## Estado da entrega
 
-Implementado significa que há código no checkout. Delivered significa
-que uma história foi entregue e aguarda a decisão do PM. Planejado indica
-trabalho futuro. Publicação de um commit e aprovação de gates não alteram
-automaticamente o estado da história.
+O roadmap descreve as capacidades e a evidência de cada entrega. Defina
+os critérios da próxima tarefa, execute os gates, faça revisão independente
+e valide em hardware real quando aplicável.
 
 | Fase | Entrega | Estado e próximo marco |
 | --- | --- | --- |
