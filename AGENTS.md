@@ -1,4 +1,4 @@
-# Políticas de engenharia do Ju-Jail Runner
+# Políticas de engenharia do Ju-Jail
 
 ## Fonte canônica e escopo
 
@@ -12,6 +12,57 @@ Preserve o module path e as alterações existentes. Implemente o escopo
 autorizado, com documentação consistente com o comportamento observável.
 Uma decisão específica do usuário prevalece sobre estas orientações.
 Escale ambiguidades que mudem escopo, segurança ou ações irreversíveis.
+
+## Produto e fronteiras arquiteturais
+
+Ju-Jail is a lightweight sandbox runtime for isolated code execution using
+Firecracker microVMs, with a TypeScript SDK for AI agent applications.
+
+A direção do produto está em `docs/product.md`, a arquitetura em
+`docs/architecture.md` e a sequência de entrega em `docs/roadmap.md`.
+O runtime Go é responsável por sandboxes locais num host Linux com KVM,
+seus recursos, processos, execução, arquivos, isolamento e cleanup.
+A aplicação Next.js é um consumidor externo, local ou remoto, responsável
+por LLMs, prompts, agentes, tool calling, memória, workflows e scheduling
+da aplicação. O Runtime permanece independente de frameworks de IA.
+
+A futura Sandbox HTTP API expõe operações de sandbox através de contratos
+versionados. O SDK TypeScript oferece handles e operações de alto nível.
+A complexidade de Firecracker, sockets Unix, PIDs, argumentos do jailer,
+chroot, KVM, sincronização e protocolo de guest fica dentro do Runtime.
+
+- A evolução funcional segue o roadmap e o alinhamento com o PM. O pivot
+  documental preserva `cmd/runner` e os pacotes existentes.
+- O escopo do produto exclui Control Plane próprio, orquestração distribuída,
+  multi-host scheduling, scheduler de cluster, dashboard administrativo,
+  Kubernetes e integrações LLM/providers ou de orquestração de agentes.
+  Mensageria e bancos distribuídos dependem de requisitos concretos.
+- Nas fases da API/SDK, prefira `net/http`, `encoding/json`, contextos,
+  `slog` e OpenAPI 3. O Swagger 2.0 fixado continua sendo o contrato da
+  API nativa do Firecracker dentro do cliente Go.
+- Avalie TypeScript strict, fetch nativo, AbortSignal, geração de tipos
+  OpenAPI, openapi-typescript/openapi-fetch, Vitest e pnpm quando a fase
+  do SDK começar. Justifique cada dependência e evite `any` ou duplicação
+  de modelos gerados. Preserve compatibilidade com Next.js no servidor
+  e APIs Web suficientes para consumidores serverless.
+- Credenciais do Runtime ficam no lado servidor. O Runtime aplica seus
+  próprios limites, autenticação e autorização por ownership.
+- Workloads são potencialmente não confiáveis. Cada capacidade de execução
+  exige isolamento por sandbox, limites de CPU/memória/storage/lifetime,
+  concorrência limitada, cancelamento, timeouts e I/O limitado. Rede fica
+  desabilitada por padrão, com políticas explícitas quando habilitada.
+- Requests de workloads executam no guest. Proteja diretórios e credenciais
+  do host, devices e sockets internos, capabilities e isolamento entre
+  sandboxes. Preserve a API Firecracker no transporte Unix interno.
+- A vida da sandbox é independente da duração de HTTP ou função serverless.
+  Defina ownership, expiração, timeout de comandos, desconexão e cleanup.
+  O Runtime mantém recursos sob supervisão quando o consumidor desaparece.
+- O futuro Guest Agent roda dentro da microVM, com handshake, comandos,
+  argumentos, diretório, ambiente, saída, cancelamento e arquivos. Prefira
+  virtio-vsock com protocolo tipado, versionado, restrito e limitado,
+  preservando execução sem dependência de SSH ou conectividade IP.
+- Incorpore controles fundamentais às funcionalidades correspondentes.
+  Hardening de produção fortalece controles já presentes.
 
 ## Go, tipos e dependências
 
@@ -71,10 +122,12 @@ Each layer must provide a meaningful abstraction different from the layer below 
 
 - Firecracker Client owns transport and API contracts.
 - Process Supervisor owns process lifecycle and jailer integration.
-- VM Manager owns microVM lifecycle, provisioning, rollback, and resource coordination.
-- Runner API exposes workload-oriented operations without leaking VMM implementation details.
+- Sandbox Manager owns sandbox and microVM lifecycle, provisioning, rollback, and resource coordination.
+- Sandbox HTTP API exposes authenticated sandbox operations and versioned contracts.
+- TypeScript SDK owns consumer handles, HTTP serialization, errors and cancellation.
+- Guest Communication and Guest Agent own the restricted host-to-guest contract and in-guest execution.
 
-VM Manager and Runner API describe responsibilities for future implementation
+Sandbox Manager, Sandbox HTTP API, SDK and Guest Agent describe future responsibilities
 when their phases are authorized.
 
 ### Error Handling
