@@ -22,6 +22,10 @@ SIGTERM, que cancelam o contexto e encerram com código 0.
 
 ## Desenvolvimento
 
+O fluxo local e a instalação das ferramentas estão no
+[guia de desenvolvimento](docs/development.md). As regras de contribuição
+estão no [AGENTS.md](AGENTS.md).
+
 - Go **1.27.4**, fixado em `go.mod`.
 - Ferramentas pinadas em `tools/go.mod` (`go tool -modfile=tools/go.mod`);
   o golangci-lint **v2.16.0** segue o comando fixado em
