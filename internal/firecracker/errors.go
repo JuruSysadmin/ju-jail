@@ -10,6 +10,7 @@ var (
 	ErrInvalidResponse  = errors.New("invalid Firecracker response")
 	ErrResponseTooLarge = errors.New("response from Firecracker exceeds body limit")
 	ErrOutcomeUnknown   = errors.New("mutation outcome is unknown")
+	ErrInvalidValue     = errors.New("invalid Firecracker field value")
 )
 
 // HTTPError preserves the API fault separately from the printable error.

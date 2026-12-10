@@ -36,7 +36,7 @@ func socketPath(t *testing.T) string {
 
 func listenUnix(t *testing.T, path string, server *http.Server) {
 	t.Helper()
-	listener, err := net.Listen("unix", path)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}

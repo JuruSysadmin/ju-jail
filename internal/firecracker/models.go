@@ -1,5 +1,70 @@
 package firecracker
 
+// CPUTemplate is a Swagger CpuTemplate value. Firecracker marks the field
+// deprecated, but it remains part of the v1.17.0 contract.
+type CPUTemplate string
+
+const (
+	// CPUTemplateC3 selects the C3 template.
+	CPUTemplateC3 CPUTemplate = "C3"
+	// CPUTemplateT2 selects the T2 template.
+	CPUTemplateT2 CPUTemplate = "T2"
+	// CPUTemplateT2S selects the T2S template.
+	CPUTemplateT2S CPUTemplate = "T2S"
+	// CPUTemplateT2CL selects the T2CL template.
+	CPUTemplateT2CL CPUTemplate = "T2CL"
+	// CPUTemplateT2A selects the T2A template.
+	CPUTemplateT2A CPUTemplate = "T2A"
+)
+
+// HugePages is a Swagger huge_pages value.
+type HugePages string
+
+const (
+	// HugePagesNone uses regular 4K pages.
+	HugePagesNone HugePages = "None"
+	// HugePagesTransparent uses transparent hugepages via madvise.
+	HugePagesTransparent HugePages = "Transparent"
+	// HugePages2M uses explicit 2MiB hugetlbfs pages.
+	HugePages2M HugePages = "2M"
+)
+
+// CacheType is a Swagger drive cache_type value.
+type CacheType string
+
+const (
+	// CacheTypeUnsafe selects the Unsafe caching strategy.
+	CacheTypeUnsafe CacheType = "Unsafe"
+	// CacheTypeWriteback selects the Writeback caching strategy.
+	CacheTypeWriteback CacheType = "Writeback"
+)
+
+// IOEngine is a Swagger drive io_engine value.
+type IOEngine string
+
+const (
+	// IOEngineSync selects the synchronous IO engine.
+	IOEngineSync IOEngine = "Sync"
+	// IOEngineAsync selects the asynchronous IO engine.
+	IOEngineAsync IOEngine = "Async"
+)
+
+// InstanceActionType is a Swagger action_type value.
+type InstanceActionType string
+
+const (
+	instanceActionStart          InstanceActionType = "InstanceStart"
+	instanceActionSendCtrlAltDel InstanceActionType = "SendCtrlAltDel"
+)
+
+// VMState is a Swagger Vm state value used by PauseInstance and ResumeInstance.
+type VMState string
+
+const (
+	vmStatePaused  VMState = "Paused"
+	vmStateResumed VMState = "Resumed"
+)
+
 // InstanceState is the read-only state returned by DescribeInstance.
 type InstanceState string
 
@@ -22,12 +87,12 @@ type VersionInfo struct {
 
 // MachineConfig describes the guest. Nil pointers leave optional fields unset.
 type MachineConfig struct {
-	VCPUCount       uint8   `json:"vcpu_count"`
-	MemSizeMiB      uint64  `json:"mem_size_mib"`
-	CPUTemplate     *string `json:"cpu_template,omitempty"`
-	SMT             *bool   `json:"smt,omitempty"`
-	TrackDirtyPages *bool   `json:"track_dirty_pages,omitempty"`
-	HugePages       *string `json:"huge_pages,omitempty"`
+	VCPUCount       uint8        `json:"vcpu_count"`
+	MemSizeMiB      uint64       `json:"mem_size_mib"`
+	CPUTemplate     *CPUTemplate `json:"cpu_template,omitempty"`
+	SMT             *bool        `json:"smt,omitempty"`
+	TrackDirtyPages *bool        `json:"track_dirty_pages,omitempty"`
+	HugePages       *HugePages   `json:"huge_pages,omitempty"`
 }
 
 // BootSource paths are resolved by Firecracker in its own filesystem view.
@@ -43,12 +108,12 @@ type Drive struct {
 	ID           string         `json:"drive_id"`
 	IsRootDevice bool           `json:"is_root_device"`
 	PartUUID     *string        `json:"partuuid,omitempty"`
-	CacheType    *string        `json:"cache_type,omitempty"`
+	CacheType    *CacheType     `json:"cache_type,omitempty"`
 	IsReadOnly   *bool          `json:"is_read_only,omitempty"`
 	Discard      *bool          `json:"discard,omitempty"`
 	PathOnHost   *string        `json:"path_on_host,omitempty"`
 	RateLimiter  *RateLimiter   `json:"rate_limiter,omitempty"`
-	IOEngine     *string        `json:"io_engine,omitempty"`
+	IOEngine     *IOEngine      `json:"io_engine,omitempty"`
 	BlockSize    *uint32        `json:"blk_size,omitempty"`
 	Topology     *BlockTopology `json:"topology,omitempty"`
 	Socket       *string        `json:"socket,omitempty"`
@@ -73,9 +138,9 @@ type BlockTopology struct {
 }
 
 type instanceAction struct {
-	ActionType string `json:"action_type"`
+	ActionType InstanceActionType `json:"action_type"`
 }
 
 type vmState struct {
-	State string `json:"state"`
+	State VMState `json:"state"`
 }

@@ -1,1 +1,130 @@
 version: "2"
+
+# golangci-lint v2.16.0 (fixado no CI e em docs/development.md).
+# Formatação é responsabilidade de gofumpt/goimports via Makefile,
+# não deste arquivo, para um único ponto de verdade por ferramenta.
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    # Correção
+    - govet
+    - staticcheck
+    - errcheck
+    - errorlint
+    - ineffassign
+    - unused
+    - unparam
+    - unconvert
+    - nilerr
+    - nilnil
+    - forcetypeassert
+    # Manutenibilidade
+    - revive
+    - gocritic
+    - cyclop
+    - gocognit
+    - funlen
+    - nestif
+    - dupl
+    - interfacebloat
+    - exhaustive
+    - gochecknoinits
+    # Concorrência e recursos
+    - bodyclose
+    - contextcheck
+    - containedctx
+    - fatcontext
+    - noctx
+    - durationcheck
+    - recvcheck
+    # Segurança
+    - gosec
+    - bidichk
+    # Políticas do projeto
+    - depguard
+    - forbidigo
+    - nolintlint
+    - sloglint
+
+  exclusions:
+    # Código gerado é revisado nesta configuração, não ignorado:
+    # arquivos com a marcação padrão do Go não são excluídos pelo preset.
+    generated: strict
+
+  settings:
+    cyclop:
+      max-complexity: 15
+    gocognit:
+      min-complexity: 20
+    funlen:
+      lines: 100
+      statements: 50
+      ignore-comments: true
+    nestif:
+      min-complexity: 5
+    dupl:
+      threshold: 150
+    interfacebloat:
+      max: 5
+    exhaustive:
+      check:
+        - switch
+      # Switches sobre enums deste projeto listam todos os membros e
+      # mantêm um default defensivo; default sozinho não basta.
+      default-signifies-exhaustive: false
+      default-case-required: false
+    staticcheck:
+      checks:
+        - all
+        # ST1000 (comentário de pacote em todo arquivo) não se aplica a
+        # arquivos _test.go nem é exigido em cada arquivo: mantemos o
+        # comentário de pacote uma vez por pacote, no arquivo principal.
+        - "-ST1000"
+    revive:
+      confidence: 0.8
+    depguard:
+      rules:
+        main:
+          files:
+            - $all
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: "use errors/fmt da biblioteca padrão"
+            - pkg: io/ioutil
+              desc: "use io/os da biblioteca padrão; io/ioutil está descontinuado"
+            - pkg: github.com/sirupsen/logrus
+              desc: "use log/slog da biblioteca padrão"
+            - pkg: go.uber.org/zap
+              desc: "use log/slog da biblioteca padrão"
+            - pkg: github.com/rs/zerolog
+              desc: "use log/slog da biblioteca padrão"
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^panic$'
+          msg: "não use panic para erros operacionais; retorne um erro contextualizado"
+        - pattern: '^fmt\.Print'
+          msg: "não registre com fmt.Print*; use log/slog (fmt.Fprintf para stderr no entrypoint é a única saída de erro fatal)"
+        - pattern: '^log\.Fatal'
+          msg: "não use log.Fatal; propague o erro ao entrypoint, que decide o exit code após o cleanup"
+        - pattern: '^log\.Panic'
+          msg: "não use log.Panic; retorne um erro contextualizado"
+        - pattern: '^log\.Print'
+          msg: "não use o logger global do pacote log; use o *slog.Logger injetado"
+    sloglint:
+      no-global: all
+      context: all
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
+      forbidden-keys:
+        - password
+        - passwd
+        - secret
+        - token
+        - api_key
+        - apikey
