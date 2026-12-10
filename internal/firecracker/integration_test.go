@@ -248,3 +248,11 @@ func TestIntegrationActionsBeforeStart(t *testing.T) {
 	assertFault(t, client.ResumeInstance(t.Context()), "not supported before starting")
 	assertFault(t, client.SendCtrlAltDel(t.Context()), "not supported before starting")
 }
+
+func TestIntegrationVsock(t *testing.T) {
+	client, dir := launchFirecracker(t)
+	path := filepath.Join(dir, "vs.sock")
+	if err := client.ConfigureVsock(t.Context(), VsockConfig{GuestCID: 3, UDSPath: path}); err != nil {
+		t.Fatalf("PUT /vsock rejected by Firecracker: %v", err)
+	}
+}

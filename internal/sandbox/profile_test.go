@@ -39,3 +39,30 @@ func TestFirstBootProfile(t *testing.T) {
 		t.Fatal("accepted relative kernel path")
 	}
 }
+
+func TestGuestAgentProfileSelectsVerifiedDerivedDisk(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/first-boot-artifacts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := string(raw)
+	withProtocol := strings.Replace(manifest, `"networking": false`, `"networking": false, "guest_agent_protocol": 1`, 1)
+	derived := strings.Repeat("a", 64)
+	entry := `{"role":"ubuntu_guest_agent_ext4","sha256":"` + derived + `","size_bytes":1073741824},`
+	withImage := strings.Replace(withProtocol, `"artifacts": [`, `"artifacts": [`+entry, 1)
+
+	p, err := ReadProfile(strings.NewReader(withImage))
+	if err != nil || !p.agent || p.rootFS.SHA256 != derived {
+		t.Fatalf("derived profile: %+v, %v", p, err)
+	}
+	for _, invalid := range []string{
+		withProtocol,
+		strings.Replace(withImage, `, "guest_agent_protocol": 1`, "", 1),
+		strings.Replace(withImage, `"guest_agent_protocol": 1`, `"guest_agent_protocol": 2`, 1),
+		strings.Replace(withImage, derived, "invalid", 1),
+	} {
+		if _, err := ReadProfile(strings.NewReader(invalid)); err == nil {
+			t.Fatal("accepted incomplete or unsupported agent profile")
+		}
+	}
+}

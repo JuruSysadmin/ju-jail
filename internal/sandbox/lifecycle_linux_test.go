@@ -51,6 +51,12 @@ func (a *scriptedAPI) ConfigureDrive(_ context.Context, d firecracker.Drive) err
 	return a.visit("disk")
 }
 
+func (a *scriptedAPI) ConfigureVsock(_ context.Context, cfg firecracker.VsockConfig) error {
+	if cfg.GuestCID != 3 || cfg.UDSPath != "/vs.sock" {
+		return fmt.Errorf("vsock: %+v", cfg)
+	}
+	return a.visit("vsock")
+}
 func (a *scriptedAPI) StartInstance(context.Context) error { return a.visit("start") }
 func (a *scriptedAPI) DescribeInstance(context.Context) (firecracker.InstanceInfo, error) {
 	return firecracker.InstanceInfo{ID: "guest", State: firecracker.InstanceRunning}, a.visit("describe")
@@ -74,6 +80,19 @@ func TestProvisionOrderAndNoMutationReplay(t *testing.T) {
 				t.Fatalf("step %s was repeated or bypassed: %v, %v", failAt, api.calls, err)
 			}
 		})
+	}
+}
+
+func TestProvisionConfiguresVsockBeforeStart(t *testing.T) {
+	order := []string{"machine", "kernel", "disk", "vsock", "start", "describe"}
+	spec := Spec{ID: "guest", Profile: Profile{cpus: 1, memory: 256, agent: true}}
+	api := &scriptedAPI{}
+	if _, err := provision(t.Context(), api, spec, &console{}, &Evidence{}); err != nil || !slices.Equal(api.calls, order) {
+		t.Fatalf("vsock order: %v, %v", api.calls, err)
+	}
+	api = &scriptedAPI{failAt: "vsock"}
+	if _, err := provision(t.Context(), api, spec, &console{}, &Evidence{}); !errors.Is(err, firecracker.ErrOutcomeUnknown) || !slices.Equal(api.calls, order[:4]) {
+		t.Fatalf("uncertain vsock mutation allowed boot or replay: %v, %v", api.calls, err)
 	}
 }
 

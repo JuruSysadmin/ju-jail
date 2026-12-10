@@ -19,7 +19,7 @@ e valide em hardware real quando aplicável.
 | 3 — Process Supervisor & Jailer | Startup, readiness, sinais, reap, workspace e rollback | Implementado e aprovado tecnicamente pelo PM. Smoke privilegiado com release oficial v1.17.0 passou |
 | 4 — MicroVM Lifecycle | Ciclo de vida interno da sandbox, primeiro boot real, kernel/rootfs, rollback, shutdown e cleanup | Smoke privilegiado PASS e aceito pelo PM |
 | 5 — Resource Management | Admission de CPU/memória, limites de recursos, lifetime, concorrência limitada e cgroups v2 | Fase 5.1 com smoke real PASS e aprovação técnica. Fase 5.2 com smoke real PASS. A Fase 5.3 passou no smoke pós-correção e foi aceita pelo PM |
-| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado e limitado, execução de comandos | Planejado |
+| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado e limitado, execução de comandos | Transporte e readiness da Fase 6.1 validados em [smoke privilegiado](guest-agent-vsock.md#resultado-do-smoke-privilegiado). Execução de comandos planejada para a 6.2 |
 | 7 — Filesystem & Network Isolation | Leitura/escrita, storage por sandbox, quotas, isolamento de rede e políticas explícitas | Planejado |
 | 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | Planejado |
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado |
@@ -69,7 +69,7 @@ O PM aceitou a infraestrutura.
 
 ## Próximo trabalho
 
-A Fase 6.1 cobre o Guest Agent, transporte e
+A [Fase 6.1](guest-agent-vsock.md) cobre o Guest Agent, transporte e
 readiness via virtio-vsock. A validação real deve comprovar handshake,
 rollback e liberação dos recursos. Execução de comandos pertence
 à Fase 6.2 e requer autorização separada.

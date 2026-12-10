@@ -23,7 +23,8 @@ ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
 | Validado no host | Sandbox Manager e primeiro boot real de Ubuntu 24.04 via jailer, com userspace observado no console, reap e cleanup |
 | Implementado, smoke privilegiado passou | Limites por sandbox de CPU, memória, swap e tarefas no host via cgroups v2 |
 | Implementado, smoke privilegiado passou | [Admissão local, reservas e TTL por sandbox](docs/resource-admission.md) |
-| Planejado | Guest Agent/vsock, execução de comandos no guest, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
+| Implementado, smoke privilegiado passou | [Guest Agent e readiness via virtio-vsock](docs/guest-agent-vsock.md) |
+| Planejado | Execução de comandos no guest, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A capacidade de

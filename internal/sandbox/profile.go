@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"runner/internal/guest"
 	"runner/internal/jailer"
 )
 
@@ -27,6 +28,7 @@ type Profile struct {
 	vmm, jailer    string
 	cpus           uint8
 	memory         uint64
+	agent          bool
 }
 
 type digest struct {
@@ -44,21 +46,15 @@ func validSHA256(value string) bool {
 func ReadProfile(r io.Reader) (Profile, error) {
 	var m struct {
 		Configuration struct {
-			Architecture string `json:"architecture"`
-			Firecracker  string `json:"firecracker_version"`
-			Jailer       string `json:"jailer_version"`
-			CPUs         uint8  `json:"vcpu_count"`
-			Memory       uint64 `json:"memory_mib"`
-			Networking   *bool  `json:"networking"`
+			Architecture  string `json:"architecture"`
+			Firecracker   string `json:"firecracker_version"`
+			Jailer        string `json:"jailer_version"`
+			CPUs          uint8  `json:"vcpu_count"`
+			Memory        uint64 `json:"memory_mib"`
+			Networking    *bool  `json:"networking"`
+			AgentProtocol uint16 `json:"guest_agent_protocol"`
 		} `json:"configuration"`
-		Artifacts []struct {
-			digest
-			Role      string `json:"role"`
-			Installed struct {
-				Firecracker string `json:"firecracker"`
-				Jailer      string `json:"jailer"`
-			} `json:"installed_sha256"`
-		} `json:"artifacts"`
+		Artifacts []manifestArtifact `json:"artifacts"`
 	}
 	decoder := json.NewDecoder(r)
 	if err := decoder.Decode(&m); err != nil {
@@ -69,9 +65,26 @@ func ReadProfile(r io.Reader) (Profile, error) {
 		c.CPUs != 1 || c.Memory != 256 || c.Networking == nil || *c.Networking {
 		return Profile{}, errors.New("manifest does not match the first boot profile")
 	}
-	p := Profile{cpus: c.CPUs, memory: c.Memory}
+	if c.AgentProtocol != 0 && c.AgentProtocol != guest.Version {
+		return Profile{}, errors.New("unsupported guest image protocol version")
+	}
+	p := Profile{cpus: c.CPUs, memory: c.Memory, agent: c.AgentProtocol != 0}
+	return p.selectArtifacts(m.Artifacts)
+}
+
+type manifestArtifact struct {
+	digest
+	Role      string `json:"role"`
+	Installed struct {
+		Firecracker string `json:"firecracker"`
+		Jailer      string `json:"jailer"`
+	} `json:"installed_sha256"`
+}
+
+func (p Profile) selectArtifacts(artifacts []manifestArtifact) (Profile, error) {
+	var derived digest
 	seen := make(map[string]bool)
-	for _, a := range m.Artifacts {
+	for _, a := range artifacts {
 		if seen[a.Role] {
 			return Profile{}, fmt.Errorf("duplicate artifact role %q", a.Role)
 		}
@@ -81,9 +94,17 @@ func ReadProfile(r io.Reader) (Profile, error) {
 			p.kernel = a.digest
 		case "ubuntu_boot_ext4":
 			p.rootFS = a.digest
+		case "ubuntu_guest_agent_ext4":
+			derived = a.digest
 		case "firecracker_and_jailer_release_archive":
 			p.vmm, p.jailer = a.Installed.Firecracker, a.Installed.Jailer
 		}
+	}
+	if p.agent != seen["ubuntu_guest_agent_ext4"] {
+		return Profile{}, errors.New("guest agent protocol and derived rootfs must be declared together")
+	}
+	if p.agent {
+		p.rootFS = derived
 	}
 	if !p.valid() {
 		return Profile{}, errors.New("manifest is missing supported artifact sizes or digests")
