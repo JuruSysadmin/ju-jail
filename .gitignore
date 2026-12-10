@@ -2,3 +2,11 @@
 bin/
 coverage.out
 coverage.html
+
+# agilemarkdown: log de auditoria local e views geradas (am sync regenera)
+.am/activity.log
+.am/tags.md
+.am/velocity.md
+.am/timeline.md
+.am/users.md
+runner.md
