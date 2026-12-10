@@ -64,12 +64,23 @@ func TestLoadDefault(t *testing.T) {
 	}
 }
 
+func setConfigEnv(t *testing.T, values map[string]string) {
+	t.Helper()
+	for _, key := range testEnvKeys {
+		if _, set := values[key]; !set {
+			unsetEnv(t, key)
+		}
+	}
+	for key, value := range values {
+		t.Setenv(key, value)
+	}
+}
+
 func TestLoad(t *testing.T) {
 	tests := []struct {
-		name    string
-		env     map[string]string
-		want    config.Config
-		wantErr string
+		name string
+		env  map[string]string
+		want config.Config
 	}{
 		{
 			name: "todas as variáveis válidas",
@@ -141,6 +152,29 @@ func TestLoad(t *testing.T) {
 			},
 			want: config.Default(),
 		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setConfigEnv(t, tc.env)
+
+			got, err := config.Load()
+			if err != nil {
+				t.Fatalf("Load(): erro inesperado: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("Load() = %+v, quer %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
 		{
 			name:    "nível inválido é rejeitado",
 			env:     map[string]string{"RUNNER_LOG_LEVEL": "verbose"},
@@ -172,34 +206,13 @@ func TestLoad(t *testing.T) {
 			wantErr: "RUNNER_SHUTDOWN_TIMEOUT",
 		},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, key := range testEnvKeys {
-				if _, set := tc.env[key]; !set {
-					unsetEnv(t, key)
-				}
-			}
-			for key, value := range tc.env {
-				t.Setenv(key, value)
-			}
-
-			got, err := config.Load()
-			if tc.wantErr != "" {
-				if err == nil {
-					t.Fatalf("Load() = %+v, quer erro contendo %q", got, tc.wantErr)
-				}
-				var envErr *config.EnvError
-				if !errors.As(err, &envErr) || envErr.Name != tc.wantErr {
-					t.Fatalf("Load() erro = %q, quer conter %q", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Load(): erro inesperado: %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("Load() = %+v, quer %+v", got, tc.want)
+			setConfigEnv(t, tc.env)
+			_, err := config.Load()
+			var envErr *config.EnvError
+			if !errors.As(err, &envErr) || envErr.Name != tc.wantErr {
+				t.Fatalf("erro = %v, variável esperada %s", err, tc.wantErr)
 			}
 		})
 	}

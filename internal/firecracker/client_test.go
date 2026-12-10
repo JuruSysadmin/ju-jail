@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -54,6 +55,10 @@ func TestMutations(t *testing.T) {
 	disabled := false
 	empty := ""
 	disk := "/disks/rootfs"
+	cpuTemplate := CPUTemplateC3
+	hugePages := HugePagesNone
+	cacheType := CacheTypeUnsafe
+	ioEngine := IOEngineSync
 	tests := []struct {
 		name   string
 		method string
@@ -65,12 +70,14 @@ func TestMutations(t *testing.T) {
 			name:   "machine",
 			method: http.MethodPut,
 			path:   "/machine-config",
-			body:   `{"vcpu_count":2,"mem_size_mib":256,"smt":false}`,
+			body:   `{"vcpu_count":2,"mem_size_mib":256,"cpu_template":"C3","smt":false,"huge_pages":"None"}`,
 			call: func(c *Client, ctx context.Context) error {
 				return c.ConfigureMachine(ctx, MachineConfig{
-					VCPUCount:  2,
-					MemSizeMiB: 256,
-					SMT:        &disabled,
+					VCPUCount:   2,
+					MemSizeMiB:  256,
+					CPUTemplate: &cpuTemplate,
+					SMT:         &disabled,
+					HugePages:   &hugePages,
 				})
 			},
 		},
@@ -87,12 +94,14 @@ func TestMutations(t *testing.T) {
 			name:   "drive",
 			method: http.MethodPut,
 			path:   "/drives/data-1",
-			body:   `{"drive_id":"data-1","is_root_device":false,"is_read_only":false,"path_on_host":"/disks/rootfs"}`,
+			body:   `{"drive_id":"data-1","is_root_device":false,"cache_type":"Unsafe","is_read_only":false,"path_on_host":"/disks/rootfs","io_engine":"Sync"}`,
 			call: func(c *Client, ctx context.Context) error {
 				return c.ConfigureDrive(ctx, Drive{
 					ID:         "data-1",
+					CacheType:  &cacheType,
 					IsReadOnly: &disabled,
 					PathOnHost: &disk,
+					IOEngine:   &ioEngine,
 				})
 			},
 		},
@@ -102,6 +111,13 @@ func TestMutations(t *testing.T) {
 			path:   "/actions",
 			body:   `{"action_type":"InstanceStart"}`,
 			call:   (*Client).StartInstance,
+		},
+		{
+			name:   "ctrl-alt-del",
+			method: http.MethodPut,
+			path:   "/actions",
+			body:   `{"action_type":"SendCtrlAltDel"}`,
+			call:   (*Client).SendCtrlAltDel,
 		},
 		{
 			name:   "pause",
@@ -262,6 +278,45 @@ func TestRejectsUnsafeDriveIDsBeforeDial(t *testing.T) {
 		if err := client.ConfigureDrive(t.Context(), Drive{ID: id}); !errors.Is(err, ErrInvalidDriveID) {
 			t.Errorf("drive ID %q: expected invalid ID, got %v", id, err)
 		}
+	}
+}
+
+// Named string types admit arbitrary values, so the client validates enum
+// fields against the Swagger sets before dialing. The socket below does not
+// exist: a validation error proves the dial never happened, and a dial error
+// on valid values proves validation let them through.
+func TestRejectsInvalidEnumValuesBeforeDial(t *testing.T) {
+	client := newTestClient(t, socketPath(t))
+	bogusTemplate := CPUTemplate("bogus")
+	bogusHugePages := HugePages("bogus")
+	bogusCache := CacheType("bogus")
+	bogusEngine := IOEngine("bogus")
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"cpu_template", func() error {
+			return client.ConfigureMachine(t.Context(), MachineConfig{CPUTemplate: &bogusTemplate})
+		}},
+		{"huge_pages", func() error {
+			return client.ConfigureMachine(t.Context(), MachineConfig{HugePages: &bogusHugePages})
+		}},
+		{"cache_type", func() error {
+			return client.ConfigureDrive(t.Context(), Drive{ID: "data", CacheType: &bogusCache})
+		}},
+		{"io_engine", func() error {
+			return client.ConfigureDrive(t.Context(), Drive{ID: "data", IOEngine: &bogusEngine})
+		}},
+	}
+	for _, tc := range tests {
+		if err := tc.call(); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("%s: expected invalid value, got %v", tc.name, err)
+		}
+	}
+
+	validTemplate := CPUTemplateC3
+	if err := client.ConfigureMachine(t.Context(), MachineConfig{CPUTemplate: &validTemplate}); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("valid cpu_template: expected dial error after validation, got %v", err)
 	}
 }
 

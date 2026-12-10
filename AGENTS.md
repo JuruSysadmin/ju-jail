@@ -36,6 +36,68 @@ Escale ambiguidades que mudem escopo, segurança ou ações irreversíveis.
   `os.Exit` pertence ao entrypoint e ao harness de subprocessos de teste.
   Use `log/slog` para logging, com contexto e sem segredos.
 
+## Software Design Principles
+
+The project follows the design principles described in John Ousterhout's
+*A Philosophy of Software Design*.
+
+### Deep Modules
+
+- Prefer deep modules with small, coherent interfaces and substantial internal functionality.
+- Minimize the knowledge required by module consumers.
+- Hide implementation details that callers do not need to understand.
+- Prefer simple public interfaces over artificially simple implementations.
+- Pull complexity into the module that owns the relevant knowledge.
+
+### Information Hiding
+
+- Do not expose internal process handles, synchronization primitives, transport details, or filesystem layouts unless required by the contract.
+- Keep resource ownership and lifecycle invariants inside the responsible module.
+- Avoid leaking implementation decisions across package boundaries.
+- Do not expose low-level operations when a higher-level operation can safely manage the complete workflow.
+
+### Complexity Management
+
+- Do not fragment cohesive functions solely to satisfy complexity metrics.
+- Do not introduce shallow wrappers that provide no meaningful abstraction.
+- Do not create interfaces solely to forward calls.
+- Do not eliminate duplication by introducing premature abstractions.
+- Prefer cohesive implementations over excessive decomposition.
+- Treat lint metrics as signals, not architectural objectives.
+
+### Abstraction Layers
+
+Each layer must provide a meaningful abstraction different from the layer below it.
+
+- Firecracker Client owns transport and API contracts.
+- Process Supervisor owns process lifecycle and jailer integration.
+- VM Manager owns microVM lifecycle, provisioning, rollback, and resource coordination.
+- Runner API exposes workload-oriented operations without leaking VMM implementation details.
+
+VM Manager and Runner API describe responsibilities for future implementation
+when their phases are authorized.
+
+### Error Handling
+
+- Define unnecessary error conditions out of existence when safe.
+- Prefer idempotent cleanup and termination operations.
+- Preserve meaningful errors and uncertain outcomes.
+- Do not hide failures that require decisions from callers.
+
+### Design Review
+
+For every new module, evaluate:
+
+1. What complexity does this module hide?
+2. How much knowledge does its consumer require?
+3. Is its public interface simpler than its implementation?
+4. Does it leak implementation details?
+5. Does it introduce unnecessary indirection?
+6. Can callers use it correctly without understanding its internals?
+7. Can the implementation evolve without changing its consumers?
+
+Quality gates provide technical evidence for the design review.
+
 ## Processos, recursos e concorrência
 
 - Todo processo iniciado tem dono, detecção de saída e exatamente um
@@ -119,8 +181,7 @@ O projeto usa agilemarkdown em modo `coached`, com dados locais conforme
 o `.gitignore`. Leia `am team-agreements` em cada sessão. Acordos são
 orientações negociáveis. Ao apontar um conflito, cite a linha do acordo,
 identifique o momento e ofereça uma escolha. O PM pode sobrepor o acordo
-com uma razão. Depois de
-três overrides consecutivos, proponha registrar o padrão em `learnings.md`.
+com uma razão. Depois de três overrides consecutivos, proponha registrar o padrão em `learnings.md`.
 
 - Consulte e atualize backlog via MCP do `am`, ou CLI correspondente.
   Antes de alterar status ou estimativa, execute `coach_check` ou

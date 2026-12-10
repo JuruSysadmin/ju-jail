@@ -1,4 +1,10 @@
 // Package firecracker implements the Runner's Firecracker v1.17.0 API subset.
+//
+// A Client is safe for concurrent use: the underlying http.Transport
+// serializes access to its connection pool. Concurrent mutations against the
+// same microVM are not serialized by the client, and the Firecracker API
+// server processes requests sequentially; coordinating mutations per
+// instance is the consumer's responsibility (the future VM Manager).
 package firecracker
 
 import (
@@ -102,7 +108,30 @@ func (c *Client) GetVersion(ctx context.Context) (VersionInfo, error) {
 }
 
 func (c *Client) ConfigureMachine(ctx context.Context, config MachineConfig) error {
+	if err := validateMachineConfig(config); err != nil {
+		return fmt.Errorf("configure machine: %w", err)
+	}
 	return mutate(ctx, c, "configure machine", http.MethodPut, "/machine-config", config)
+}
+
+// Named string types still admit arbitrary values, so enum fields are
+// validated against the Swagger sets before any request reaches the socket.
+func validateMachineConfig(config MachineConfig) error {
+	if config.CPUTemplate != nil {
+		switch *config.CPUTemplate {
+		case CPUTemplateC3, CPUTemplateT2, CPUTemplateT2S, CPUTemplateT2CL, CPUTemplateT2A:
+		default:
+			return fmt.Errorf("%w: cpu_template %q", ErrInvalidValue, *config.CPUTemplate)
+		}
+	}
+	if config.HugePages != nil {
+		switch *config.HugePages {
+		case HugePagesNone, HugePagesTransparent, HugePages2M:
+		default:
+			return fmt.Errorf("%w: huge_pages %q", ErrInvalidValue, *config.HugePages)
+		}
+	}
+	return nil
 }
 
 func (c *Client) ConfigureBootSource(ctx context.Context, source BootSource) error {
@@ -113,7 +142,28 @@ func (c *Client) ConfigureDrive(ctx context.Context, drive Drive) error {
 	if !validDriveID(drive.ID) {
 		return fmt.Errorf("configure drive: %w", ErrInvalidDriveID)
 	}
+	if err := validateDrive(drive); err != nil {
+		return fmt.Errorf("configure drive: %w", err)
+	}
 	return mutate(ctx, c, "configure drive", http.MethodPut, "/drives/"+drive.ID, drive)
+}
+
+func validateDrive(drive Drive) error {
+	if drive.CacheType != nil {
+		switch *drive.CacheType {
+		case CacheTypeUnsafe, CacheTypeWriteback:
+		default:
+			return fmt.Errorf("%w: cache_type %q", ErrInvalidValue, *drive.CacheType)
+		}
+	}
+	if drive.IOEngine != nil {
+		switch *drive.IOEngine {
+		case IOEngineSync, IOEngineAsync:
+		default:
+			return fmt.Errorf("%w: io_engine %q", ErrInvalidValue, *drive.IOEngine)
+		}
+	}
+	return nil
 }
 
 func validDriveID(id string) bool {
@@ -131,18 +181,26 @@ func validDriveID(id string) bool {
 }
 
 func (c *Client) StartInstance(ctx context.Context) error {
-	return mutate(ctx, c, "start instance", http.MethodPut, "/actions", instanceAction{ActionType: "InstanceStart"})
+	return mutate(ctx, c, "start instance", http.MethodPut, "/actions", instanceAction{ActionType: instanceActionStart})
+}
+
+// SendCtrlAltDel asks the guest to shut down; it does not stop the VMM process.
+func (c *Client) SendCtrlAltDel(ctx context.Context) error {
+	return mutate(ctx, c, "send ctrl-alt-del", http.MethodPut, "/actions", instanceAction{ActionType: instanceActionSendCtrlAltDel})
 }
 
 func (c *Client) PauseInstance(ctx context.Context) error {
-	return mutate(ctx, c, "pause instance", http.MethodPatch, "/vm", vmState{State: "Paused"})
+	return mutate(ctx, c, "pause instance", http.MethodPatch, "/vm", vmState{State: vmStatePaused})
 }
 
 func (c *Client) ResumeInstance(ctx context.Context) error {
-	return mutate(ctx, c, "resume instance", http.MethodPatch, "/vm", vmState{State: "Resumed"})
+	return mutate(ctx, c, "resume instance", http.MethodPatch, "/vm", vmState{State: vmStateResumed})
 }
 
-// mutate shares encoding and transport across the five concrete payload types.
+// mutate shares JSON encoding and the 204-expecting request across the five
+// concrete payloads. The type union keeps every payload concrete (no any)
+// while avoiding five copies of the same logic; it is a closed set inside
+// this package, not an extension point — a new payload joins explicitly.
 func mutate[T MachineConfig | BootSource | Drive | instanceAction | vmState](ctx context.Context, c *Client, operation, method, path string, payload T) error {
 	body, err := json.Marshal(payload)
 	if err != nil {

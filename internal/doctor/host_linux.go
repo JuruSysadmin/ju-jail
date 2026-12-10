@@ -32,13 +32,17 @@ func memory() result {
 	if err := unix.Sysinfo(&info); err != nil {
 		return result{name: "Memória", detail: "total indisponível (" + err.Error() + ")"}
 	}
-	total := uint64(info.Totalram) * uint64(info.Unit)
-	return result{name: "Memória", detail: fmt.Sprintf("%.2f GiB totais", float64(total)/(1<<30))}
+	total := float64(info.Totalram) * float64(info.Unit)
+	return result{name: "Memória", detail: fmt.Sprintf("%.2f GiB totais", total/(1<<30))}
+}
+
+func openDevice(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- production callers supply fixed /dev/kvm and /dev/net/tun paths.
 }
 
 func checkKVM(path string) result {
 	r := result{name: "KVM"}
-	device, err := os.OpenFile(path, os.O_RDWR, 0)
+	device, err := openDevice(path)
 	if err != nil {
 		r.err = err
 		return r
@@ -71,7 +75,7 @@ func checkCgroups(path string) result {
 
 func checkTUN(path string) result {
 	r := result{name: "TUN", detail: path + " aberto em leitura e escrita"}
-	device, err := os.OpenFile(path, os.O_RDWR, 0)
+	device, err := openDevice(path)
 	if err != nil {
 		r.err = err
 		return r

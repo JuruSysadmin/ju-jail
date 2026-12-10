@@ -91,9 +91,20 @@ memória, a inspeção do filesystem de cgroups e o ioctl de KVM.
 
 A Fase 2 implementa um cliente HTTP tipado para Firecracker v1.17.0 sobre
 um socket Unix existente. Ele cobre consulta de instância e versão,
-configuração de máquina, boot e drive, e chamadas de start, pause e resume.
-O Runner ainda não provisiona nem inicia microVMs pelo serviço.
+configuração de máquina, boot e drive, e chamadas de start, pause, resume e
+Ctrl+Alt+Del. O Runner ainda não provisiona nem inicia microVMs pelo serviço.
 
 A documentação de arquitetura registra o Swagger fixado por commit e
 checksum, o ciclo de vida das conexões, timeouts, erros e estratégia de
 testes. [Arquitetura](docs/architecture.md)
+
+Testes de integração opt-in contra o binário Firecracker v1.17.0 instalado
+(sem jailer nem boot de guest) rodam com `make integration`.
+
+## Supervisor do jailer
+
+O pacote Linux `internal/jailer` inicia um jailer em primeiro plano, confirma
+a versão da API no socket privado e supervisiona o processo até o reap e a
+limpeza do workspace. A interface é interna. O serviço e o doctor mantêm
+seus comandos existentes. O procedimento de smoke privilegiado está na
+[documentação de arquitetura](docs/architecture.md#supervisão-do-jailer).

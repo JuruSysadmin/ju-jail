@@ -4,12 +4,13 @@ export GOTOOLCHAIN := local
 TOOLS := go tool -modfile=tools/go.mod
 ANTISLOP := github.com/JacobJNilsson/anti-slop-go/cmd/antislop@v1.5.0
 
-.PHONY: check test lint format-check antislop vuln security actions
+.PHONY: check test lint format-check antislop vuln security actions integration
 check: test format-check lint antislop vuln actions
 test:
 	go test -race ./...
 lint:
 	golangci-lint version | grep -F 'version 2.16.0 '
+	golangci-lint config verify
 	golangci-lint run ./...
 format-check:
 	for tool in gofumpt goimports; do files="$$($(TOOLS) $$tool -l cmd internal testdata)"; if [[ -n "$$files" ]]; then echo "$$files"; exit 1; fi; done
@@ -22,3 +23,5 @@ vuln:
 security: vuln
 actions:
 	$(TOOLS) actionlint .github/workflows/*.yml
+integration:
+	go test -tags=integration -count=1 -v -run '^TestIntegration' ./internal/firecracker/

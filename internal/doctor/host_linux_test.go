@@ -40,7 +40,11 @@ func TestCheckExecutableUsesPath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	path := filepath.Join(dir, "firecracker")
-	if err := os.WriteFile(path, nil, 0o700); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, path); err != nil {
 		t.Fatal(err)
 	}
 
