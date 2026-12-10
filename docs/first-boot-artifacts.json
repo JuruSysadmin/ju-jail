@@ -1,0 +1,88 @@
+{
+  "status": "pm_approved_for_controlled_first_boot",
+  "observed_at": "2026-12-10",
+  "configuration": {
+    "firecracker_version": "1.17.0",
+    "jailer_version": "1.17.0",
+    "architecture": "x86_64",
+    "vcpu_count": 1,
+    "memory_mib": 256,
+    "networking": false
+  },
+  "artifacts": [
+    {
+      "role": "firecracker_and_jailer_release_archive",
+      "origin": "Official firecracker-microvm/firecracker GitHub release",
+      "url": "https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz",
+      "version": "1.17.0",
+      "architecture": "x86_64",
+      "sha256": "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558",
+      "sha256_evidence": "https://api.github.com/repos/firecracker-microvm/firecracker/releases/tags/v1.17.0",
+      "sha256_scope": "archive bytes; not individual installed executable hashes",
+      "license": "Apache-2.0; preserve bundled notices",
+      "size_bytes": 7464385,
+      "compatibility": "Firecracker and jailer 1.17.0 static PIE; installed binary hashes independently rechecked; privileged smoke PASS reported by operator",
+      "installed_sha256": {
+        "firecracker": "99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5",
+        "jailer": "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f"
+      }
+    },
+    {
+      "role": "guest_kernel",
+      "origin": "Firecracker official CI artifact bucket; Amazon Linux kernel recipe",
+      "url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/vmlinux-6.18.65",
+      "version": "6.18.65+",
+      "architecture": "x86_64",
+      "ci_build": "20261209-90f750c9a2cf-0",
+      "amazon_linux_source_tag": null,
+      "sha256": "1fd20d8cca2c2e332e42eb5594e5765f2d05bb960ad55235667d74b990b33942",
+      "sha256_status": "Locally computed from official HTTPS object; size, S3 VersionId and full-object CRC64-NVME matched. Upstream SHA-256 or signature unavailable.",
+      "license": "GPL-2.0-only for Linux as a whole; preserve applicable per-file notices and corresponding source/configuration",
+      "size_bytes": 27947464,
+      "observed_s3_version_id": "GPBcBJjhDmDs2TobtdIlGrgqamNAk_dq",
+      "version_pinned_head_status": 403,
+      "observed_crc64nvme": "isCEKXinfO4=",
+      "compatibility": "x86_64 ELF, ext4 and virtio-blk/MMIO built in; 6.18 supported by Firecracker 1.17.0; boot test pending",
+      "config_url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/vmlinux-6.18.65.config",
+      "config_sha256": "014085af24ebb9b284e54acc76ce1750c46b72c3987b67765487bb9c940acc07"
+    },
+    {
+      "role": "ubuntu_reference_source",
+      "origin": "Firecracker official CI reference rootfs; Ubuntu userspace, not a Canonical Firecracker production image",
+      "url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/ubuntu-24.04.squashfs",
+      "version": "Ubuntu 24.04; CI build 20261209-90f750c9a2cf-0",
+      "architecture": "x86_64",
+      "sha256": "171d30d8d88e51674f5923cd98855b64b7d89225127821699c863e08fc91e01e",
+      "sha256_status": "Locally computed from official HTTPS object; size, S3 VersionId and full-object CRC64-NVME matched. Upstream SHA-256 or signature unavailable.",
+      "license": "Multiple component licenses; require exact package manifest, copyright notices and applicable corresponding sources",
+      "size_bytes": 98902016,
+      "observed_s3_version_id": "48TNYmSl4Kxk_Z_D4PnSLSdt6UiyssUr",
+      "version_pinned_head_status": 403,
+      "observed_crc64nvme": "k2+U7OYq/F4=",
+      "compatibility": "Firecracker CI Ubuntu 24.04 x86_64 userspace; squashfs input to ext4 build",
+      "package_manifest_url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/ubuntu-24.04.manifest",
+      "package_manifest_sha256": "a703f8a6f6ed43d2ed0df7f89c541e60695df0baf25521c4e999025c54c751ff"
+    },
+    {
+      "role": "ubuntu_boot_ext4",
+      "origin": "Local derivation from pinned official Ubuntu squashfs",
+      "url": null,
+      "version": "ubuntu-24.04-ci-20261209-90f750c9a2cf-0-ext4-r1",
+      "architecture": "x86_64",
+      "sha256": "89ebe0c100216b029f14a2feb3caef6e058a893a04f36292d6f8c0803ae7b993",
+      "license": "Inherited per-component Ubuntu/reference overlay licenses",
+      "size_bytes": 1073741824,
+      "compatibility": "ext4 validated by e2fsck; x86_64 systemd found at /sbin/init target; boot pending",
+      "recipe": "first-boot-artifacts.md"
+    }
+  ],
+  "integrity_policy": {
+    "null_sha256_blocks_acquisition_and_boot": true,
+    "verify_sha256_before_use": true,
+    "etag_or_crc_is_not_sha256": true,
+    "dated_s3_key_is_not_an_immutability_guarantee": true,
+    "s3_version_ids_observed_but_version_access_denied": true,
+    "large_binaries_in_git": false,
+    "pm_approval_required_before_boot": true
+  }
+}

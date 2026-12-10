@@ -14,7 +14,9 @@ O entrypoint `cmd/runner` mantém o serviço e o subcomando `doctor`.
 `internal/jailer` e `internal/runner` permanecem com seus contratos atuais.
 O serviço atual ainda não coordena um boot de microVM. As correções da
 Fase 3.2 estão no commit `a764a99`, com testes e gates aprovados.
-A revisão independente e o smoke privilegiado do jailer seguem pendentes.
+O PM aprovou a revisão independente e o smoke privilegiado com a release
+oficial static PIE v1.17.0. Kernels e rootfs guest passam por aprovação
+separada antes do primeiro boot.
 
 A implementação atual e as entregas aguardando revisão estão no
 [roadmap](roadmap.md). A [descrição do produto](product.md) define escopo,
@@ -71,8 +73,8 @@ flowchart TD
 | --- | --- |
 | Firecracker Client, implementado | Contratos nativos Swagger 1.17.0, tipos, socket Unix, transporte, status HTTP e resultados indeterminados |
 | Process Supervisor, implementado | Configuração do jailer, processo, reap, readiness da API, sinais, workspace e recuperação de cleanup |
-| Sandbox Manager, planejado | Ciclo de vida interno, provisionamento, coordenação de recursos e mutações, rollback e encerramento da sandbox |
-| Resource Management, planejado | Admission local, limites, lifetime e concorrência |
+| Sandbox Manager, implementado | Ciclo de vida interno, provisionamento, coordenação de recursos e mutações, rollback e encerramento da sandbox |
+| Resource Management, implementado | Admissão local, reservas de CPU e memória de host, limites em cgroups v2 e TTL |
 | Guest Communication, planejado | Transporte vsock, protocolo restrito/versionado, deadlines e handshake |
 | Guest Agent, planejado | Execução e operações de arquivos dentro da microVM |
 | Sandbox HTTP API, planejada | Operações externas de sandbox, autenticação, autorização e contratos |
@@ -283,8 +285,12 @@ um descritor da base. Uma troca de identidade é reportada para inspeção.
 
 Os argumentos são passados a `exec.Command` em um vetor fechado. Sem
 daemonização ou novo namespace de PID, o jailer faz exec do VMM no mesmo
-processo. A opção de cgroup v2 é passada sem parâmetros de criação. O
-comportamento de seleção de um cgroup pai existente segue o jailer instalado.
+processo. Para boot pelo Sandbox Manager, o supervisor cria e configura
+uma folha exclusiva dentro da unidade delegada. O jailer usa cgroups v2
+sem parâmetros de criação e recebe a folha em `--parent-cgroup`.
+O supervisor confirma associação e limites antes de devolver o VMM ao
+manager, que só então pode enviar InstanceStart. O
+[perfil de recursos](resource-enforcement.md) explica a delegação e o smoke.
 [Contrato do jailer v1.17.0](https://github.com/firecracker-microvm/firecracker/blob/95f868c8e345b1cc8faccd1a3c910b4989dc3f58/docs/jailer.md)
 
 Após um Start bem-sucedido do sistema operacional, uma goroutine assume
@@ -301,20 +307,30 @@ Wait e chamar Stop novamente para recuperar os recursos. Se o rollback
 terminar, o handle retornado é nil. Depois da entrega bem-sucedida, cancelar
 o contexto de startup preserva a vida do processo supervisionado.
 
+### Admissão local e TTL
+
+O Manager reserva vaga, quota de CPU e memória de host antes de provisionar.
+A configuração do operador é comparada com os limites finitos observáveis
+nos cgroups ancestrais. O TTL começa na reserva e cancela o startup ou
+solicita encerramento após o boot. Se houver cleanup pendente, o Manager
+mantém acesso ao handle pelo ID. O supervisor devolve a capacidade quando
+termina o cleanup do workspace e do cgroup. [Admissão e smoke](resource-admission.md).
+
 ### Stop, reap e recuperação de cleanup
 
-Stop envia SIGTERM uma vez e aguarda até ShutdownTimeout ou o cancelamento
-do contexto do chamador. Se necessário, tenta SIGKILL. Uma falha de Kill é
-retornada imediatamente, com a causa original. Se Kill for aceito, há uma
-segunda janela de até ShutdownTimeout para observar reap e cleanup.
-O prazo ou cancelamento do contexto do chamador pode encurtar ambas as
-janelas. Assim, a espera configurada da chamada é de até duas janelas,
-com operações de sinalização e agendamento sujeitas ao sistema operacional.
+Cada chamada de Stop do supervisor usa um único deadline, o menor entre
+ShutdownTimeout e o prazo do chamador. Após SIGTERM, a espera pela saída
+usa até metade do tempo restante. Se necessário, o supervisor tenta SIGKILL
+e usa somente o restante do mesmo prazo para observar reap e cleanup. Se a
+saída já foi observada, toda a espera restante pode ser usada para o cleanup.
+Falha de Kill retorna com sua causa. As operações de sinalização e o
+agendamento continuam sujeitos ao sistema operacional.
 
 O retorno de Stop é um retrato do estado observado. `Exit.Exited` indica
 que o processo foi reaproveitado pelo sistema via Wait ou que Start não
 chegou a iniciar um processo. `Exit.ResourcesReleased` indica que a remoção
-do workspace e o fechamento da base terminaram. Um retorno por deadline
+do workspace, a remoção do cgroup se adquirido e o fechamento dos
+descritores terminaram. Um retorno por deadline
 usa `context.DeadlineExceeded`, e cancelamento usa `context.Canceled`.
 A causa de sinalização ou cleanup é preservada com errors.Join.
 Um sinal enviado com sucesso, inclusive SIGKILL, não comprova saída.

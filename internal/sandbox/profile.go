@@ -1,0 +1,121 @@
+// Package sandbox owns the lifecycle of a local Firecracker guest.
+package sandbox
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"time"
+
+	"runner/internal/jailer"
+)
+
+type Spec struct {
+	ID, BaseDir, Firecracker, Jailer, Kernel, RootFS string
+	UID, GID                                         uint32
+	VMMTimeout, BootTimeout, ShutdownTimeout         time.Duration
+	Profile                                          Profile
+	Resources                                        jailer.ResourceLimits
+	TTL                                              time.Duration
+}
+
+type Profile struct {
+	kernel, rootFS digest
+	vmm, jailer    string
+	cpus           uint8
+	memory         uint64
+}
+
+type digest struct {
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size_bytes"`
+}
+
+func validSHA256(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == 32
+}
+
+// ReadProfile reads the approved, operator supplied manifest. The manifest
+// itself must come from a trusted source, separate from the guest artifacts.
+func ReadProfile(r io.Reader) (Profile, error) {
+	var m struct {
+		Configuration struct {
+			Architecture string `json:"architecture"`
+			Firecracker  string `json:"firecracker_version"`
+			Jailer       string `json:"jailer_version"`
+			CPUs         uint8  `json:"vcpu_count"`
+			Memory       uint64 `json:"memory_mib"`
+			Networking   *bool  `json:"networking"`
+		} `json:"configuration"`
+		Artifacts []struct {
+			digest
+			Role      string `json:"role"`
+			Installed struct {
+				Firecracker string `json:"firecracker"`
+				Jailer      string `json:"jailer"`
+			} `json:"installed_sha256"`
+		} `json:"artifacts"`
+	}
+	decoder := json.NewDecoder(r)
+	if err := decoder.Decode(&m); err != nil {
+		return Profile{}, fmt.Errorf("decode guest manifest: %w", err)
+	}
+	c := m.Configuration
+	if c.Architecture != "x86_64" || c.Firecracker != "1.17.0" || c.Jailer != "1.17.0" ||
+		c.CPUs != 1 || c.Memory != 256 || c.Networking == nil || *c.Networking {
+		return Profile{}, errors.New("manifest does not match the first boot profile")
+	}
+	p := Profile{cpus: c.CPUs, memory: c.Memory}
+	seen := make(map[string]bool)
+	for _, a := range m.Artifacts {
+		if seen[a.Role] {
+			return Profile{}, fmt.Errorf("duplicate artifact role %q", a.Role)
+		}
+		seen[a.Role] = true
+		switch a.Role {
+		case "guest_kernel":
+			p.kernel = a.digest
+		case "ubuntu_boot_ext4":
+			p.rootFS = a.digest
+		case "firecracker_and_jailer_release_archive":
+			p.vmm, p.jailer = a.Installed.Firecracker, a.Installed.Jailer
+		}
+	}
+	if !p.valid() {
+		return Profile{}, errors.New("manifest is missing supported artifact sizes or digests")
+	}
+	return p, nil
+}
+
+func (p Profile) valid() bool {
+	return p.cpus == 1 && p.memory == 256 && p.kernel.Size > 0 && p.kernel.Size <= 128<<20 &&
+		p.rootFS.Size == 1<<30 && validSHA256(p.kernel.SHA256) && validSHA256(p.rootFS.SHA256) &&
+		validSHA256(p.vmm) && validSHA256(p.jailer)
+}
+
+func (s Spec) validate() error {
+	if !s.Profile.valid() {
+		return errors.New("invalid first boot profile")
+	}
+	if err := jailer.ValidateIdentity(s.ID, s.UID, s.GID); err != nil {
+		return err
+	}
+	if s.BootTimeout <= 0 || s.VMMTimeout <= 0 || s.ShutdownTimeout <= 0 {
+		return errors.New("first boot timeouts must be positive")
+	}
+	for _, path := range []string{s.Kernel, s.RootFS, s.Firecracker, s.Jailer, s.BaseDir} {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return fmt.Errorf("requires canonical absolute path: %q", path)
+		}
+	}
+	if name := filepath.Base(s.Firecracker); name == "vmlinux" || name == "rootfs.ext4" {
+		return fmt.Errorf("firecracker name conflicts with a guest artifact: %q", name)
+	}
+	// ID, identity and executable/base ownership are validated by jailer
+	// before it reserves the workspace.
+	return nil
+}

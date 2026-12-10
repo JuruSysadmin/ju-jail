@@ -32,7 +32,7 @@ interna distinta do futuro contrato OpenAPI 3 da Sandbox HTTP API.
 
 | Componente | Versão | Fonte da versão |
 | --- | --- | --- |
-| Go | 1.27.4 | `go.mod` e `tools/go.mod` |
+| Go | 1.27.5 | `go.mod` e `tools/go.mod` |
 | golangci-lint | v2.16.0 | Makefile e workflow |
 | anti-slop-go standalone | v1.5.0 | Makefile |
 | goimports, módulo x/tools | v0.54.0 | `tools/go.mod` |
@@ -47,11 +47,11 @@ O módulo `runner/tools` mantém as ferramentas com diretivas `tool` e
 checksums próprios. O anti-slop é executado com versão explícita via
 `go run`. O golangci-lint é um binário externo. Dependências das ferramentas
 estão isoladas do módulo de aplicação. Use uma instalação completa do
-Go 1.27.4 e confirme `go version` e `go env GOROOT` antes da execução.
+Go 1.27.5 e confirme `go version` e `go env GOROOT` antes da execução.
 
 ## Instalação das ferramentas
 
-Instale Go 1.27.4 para sua plataforma e coloque o diretório `bin` dessa
+Instale Go 1.27.5 para sua plataforma e coloque o diretório `bin` dessa
 instalação no PATH. Com o Go correto selecionado, execute na raiz canônica:
 
 ```bash
@@ -141,7 +141,14 @@ A suíte com `-tags=integration` usa o binário Firecracker instalado e tem
 pré-requisitos próprios. Confira os testes e os limites na arquitetura
 antes de executá-la.
 
-O smoke do supervisor é uma integração separada:
+O perfil suportado em desenvolvimento e produção usa os binários oficiais
+static PIE da mesma versão em `/opt/ju-jail/firecracker/v1.17.0/`, em
+diretórios protegidos por root. Use o
+[procedimento versionado](firecracker-binary-compatibility.md) para instalar,
+verificar e apontar o smoke aos executáveis. O pacote do sistema permanece
+disponível em `/usr/bin`.
+
+O smoke do supervisor é uma integração separada.
 
 ```bash
 go test -tags=jailer_integration -run '^TestRealJailer$' -count=1 -v ./internal/jailer

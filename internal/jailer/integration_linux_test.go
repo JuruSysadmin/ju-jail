@@ -3,9 +3,12 @@
 package jailer
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,11 +19,11 @@ func TestRealJailer(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("real jailer smoke requires a privileged host session")
 	}
-	jailerPath, err := exec.LookPath("jailer")
+	jailerPath, err := smokeExecutable("JU_JAIL_SMOKE_JAILER", "jailer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vmm, err := exec.LookPath("firecracker")
+	vmm, err := smokeExecutable("JU_JAIL_SMOKE_FIRECRACKER", "firecracker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,16 +55,13 @@ func TestRealJailer(t *testing.T) {
 		ShutdownTimeout: 3 * time.Second,
 	}
 	p, err := Start(t.Context(), c)
+	// Start can return ownership together with an error if rollback is pending.
+	// Register recovery before Fatal, including on that partial-start path.
+	cleanupRealJailer(t, p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if _, err := p.Stop(t.Context()); err != nil {
-			t.Error(err)
-		}
-		absent(t, c)
-	}()
-	client, err := firecracker.NewClient(c.socket(), time.Second, time.Second)
+	client, err := firecracker.NewClient(c.SocketPath(), time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,4 +73,37 @@ func TestRealJailer(t *testing.T) {
 	if version.FirecrackerVersion != "1.17.0" {
 		t.Fatalf("unexpected version %q", version.FirecrackerVersion)
 	}
+}
+
+// Start validates explicit paths, including the ownership of all components.
+func smokeExecutable(variable, name string) (string, error) {
+	if path, ok := os.LookupEnv(variable); ok {
+		return path, nil
+	}
+	return exec.LookPath(name)
+}
+
+func cleanupRealJailer(t *testing.T, p *Process, c Config) {
+	t.Helper()
+	if p == nil {
+		return
+	}
+	t.Cleanup(func() {
+		// Test cleanup must survive cancellation of the test context.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 7*time.Second)
+		defer cancel()
+		exit, err := p.Stop(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		if !exit.Exited || !exit.ResourcesReleased {
+			t.Errorf("incomplete shutdown: %+v", exit)
+		}
+		if p.child != nil {
+			if err := p.child.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) {
+				t.Errorf("process not reaped: %v", err)
+			}
+		}
+		absent(t, c)
+	})
 }

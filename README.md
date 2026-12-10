@@ -17,13 +17,15 @@ ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
 | Estado | Componentes e evidências |
 | --- | --- |
 | Implementado | Fundação Go, configuração tipada, logging, encerramento por sinal e quality gates |
-| Implementado, delivered | Doctor texto/JSON e inspeção real de KVM API 12, TUN, cgroups v2 e executáveis |
-| Implementado, delivered | Cliente Firecracker v1.17.0, contratos Swagger fixados e testes reais da API |
-| Implementado, delivered | Supervisor do jailer e confiabilidade da Fase 3.2, incluindo cleanup recuperável e Stop limitado |
-| Pendente de revisão/validação | Revisão independente do supervisor e smoke privilegiado com jailer real, anteriormente SKIP |
-| Planejado | Primeiro boot real, Sandbox Manager, recursos, Guest Agent/vsock, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
+| Implementado | Doctor texto/JSON e inspeção real de KVM API 12, TUN, cgroups v2 e executáveis |
+| Implementado | Cliente Firecracker v1.17.0, contratos Swagger fixados e testes reais da API |
+| Aprovado tecnicamente | Supervisor do jailer, cleanup recuperável, Stop limitado e smoke privilegiado com os binários oficiais static PIE v1.17.0 |
+| Validado no host | Sandbox Manager e primeiro boot real de Ubuntu 24.04 via jailer, com userspace observado no console, reap e cleanup |
+| Implementado, smoke privilegiado passou | Limites por sandbox de CPU, memória, swap e tarefas no host via cgroups v2 |
+| Implementado, smoke privilegiado passou | [Admissão local, reservas e TTL por sandbox](docs/resource-admission.md) |
+| Planejado | Guest Agent/vsock, execução de comandos no guest, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
 
-As histórias permanecem sujeitas à aceitação do PM. A correção de
+A infraestrutura até a Fase 5.3 foi aceita pelo PM. A correção de
 confiabilidade do supervisor está no commit `a764a99`. A capacidade de
 executar código isolado pelo produto e o SDK serão entregues nas fases
 correspondentes. A direção e o estado detalhado estão na
@@ -79,7 +81,7 @@ O fluxo local e a instalação das ferramentas estão no
 [guia de desenvolvimento](docs/development.md). As regras de contribuição
 estão no [AGENTS.md](AGENTS.md).
 
-- Go **1.27.4**, fixado em `go.mod`.
+- Go **1.27.5**, fixado em `go.mod`.
 - Ferramentas pinadas em `tools/go.mod` (`go tool -modfile=tools/go.mod`);
   o golangci-lint **v2.16.0** segue o comando fixado em
   `.github/workflows/ci.yml`.
@@ -170,7 +172,9 @@ Firecracker → supervisor/jailer → lifecycle e primeiro boot → recursos →
 Guest Agent/vsock → filesystem/rede → Sandbox HTTP API → TypeScript SDK →
 exemplos Next.js → hardening → performance.
 
-A próxima etapa é concluir a revisão e o smoke privilegiado do supervisor
-antes do recorte de primeiro boot. O Runtime poderá gerenciar várias
-sandboxes locais. O [roadmap detalhado](docs/roadmap.md) registra as
+A [validação privilegiada do primeiro boot](docs/first-microvm-boot.md)
+passou no host de integração. O resultado cobre o perfil controlado
+de boot. A execução de workloads não confiáveis em produção permanece
+fora desse perfil.
+O [roadmap detalhado](docs/roadmap.md) registra as
 responsabilidades e as pendências de cada fase.
