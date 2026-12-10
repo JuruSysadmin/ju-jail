@@ -16,40 +16,39 @@ import (
 // Process alongside an error retains pending exit or cleanup: keep that handle,
 // observe Wait, and retry Stop after addressing the reported error.
 func Start(ctx context.Context, c Config) (*Process, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.StartupTimeout)
-	defer cancel()
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	client, err := firecracker.NewClient(c.socket(), c.StartupTimeout, min(c.StartupTimeout, 250*time.Millisecond))
+	client, err := firecracker.NewClient(c.SocketPath(), c.StartupTimeout, min(c.StartupTimeout, 250*time.Millisecond))
 	if err != nil {
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
-	w, err := reserve(c)
+	p, group, err := prepareProcess(ctx, c)
 	if err != nil {
-		return nil, fmt.Errorf("reserve workspace: %w", err)
+		if p == nil {
+			return nil, err
+		}
+		return noChild(ctx, p, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.StartupTimeout)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return noChild(ctx, p, err)
 	}
 	// Startup cancellation is handled by readiness and rollback. Only the supervisor signals the child.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), c.JailerPath, c.args()...) // #nosec G204 -- validated operator-owned executable and fixed jailer argv.
 	cmd.Stderr = os.Stderr
-	p := &Process{
-		timeout: c.ShutdownTimeout,
-		done:    make(chan struct{}),
-		exit:    Exit{Code: -1},
-		release: w.release(),
-	}
+	cmd.Stdout = c.Console
+	cmd.WaitDelay = c.ShutdownTimeout
+	// Terminal signals belong to the foreground owner. The supervisor
+	// signals its child explicitly after the owner's cancellation.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		p.mu.Lock()
-		p.exited = true
-		p.exit.Err = err
-		p.beginRelease()
-		close(p.done)
-		p.mu.Unlock()
-		return rollback(ctx, p, err)
+		return noChild(ctx, p, err)
 	}
 	p.child = cmd.Process
 	p.killProcess = cmd.Process.Kill
@@ -57,7 +56,71 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 	if err := p.ready(ctx, client); err != nil {
 		return rollback(ctx, p, err)
 	}
+	if group != nil {
+		if err := group.verifyVMM(cmd.Process.Pid, c.Resources.limits); err != nil {
+			return rollback(ctx, p, fmt.Errorf("verify cgroup before handing off VMM: %w", err))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return rollback(ctx, p, err)
+	}
 	return p, nil
+}
+
+func prepareProcess(ctx context.Context, c Config) (*Process, *cgroup, error) {
+	w, err := reserve(c)
+	if w.base == nil {
+		return nil, nil, fmt.Errorf("reserve workspace: %w", err)
+	}
+	p := &Process{
+		timeout:   c.ShutdownTimeout,
+		done:      make(chan struct{}),
+		exit:      Exit{Code: -1},
+		release:   w.release(),
+		onRelease: c.OnRelease,
+	}
+	if err != nil {
+		return p, nil, fmt.Errorf("identify reserved workspace: %w", err)
+	}
+	var group *cgroup
+	if c.Resources.root != "" {
+		group, err = reserveCgroup(ctx, c.Resources, c.ID)
+		if group != nil {
+			p.release = group.releaseBefore(p.release)
+		}
+		if err != nil {
+			return p, nil, fmt.Errorf("prepare resource limits: %w", err)
+		}
+	}
+	if err := prepareGuest(ctx, c, w); err != nil {
+		return p, nil, fmt.Errorf("prepare jailed files: %w", err)
+	}
+	return p, group, nil
+}
+
+func prepareGuest(ctx context.Context, c Config, w workspace) error {
+	if c.PrepareGuest == nil {
+		return nil
+	}
+	path := c.guestRoot()
+	if err := w.base.MkdirAll(path, 0o755); err != nil {
+		return err
+	}
+	root, err := w.base.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(c.PrepareGuest(ctx, root), root.Close())
+}
+
+func noChild(ctx context.Context, p *Process, err error) (*Process, error) {
+	p.mu.Lock()
+	p.exited = true
+	p.exit.Err = err
+	p.beginRelease()
+	close(p.done)
+	p.mu.Unlock()
+	return rollback(ctx, p, nil)
 }
 
 func rollback(ctx context.Context, p *Process, startErr error) (*Process, error) {
@@ -124,15 +187,14 @@ func (p *Process) ready(ctx context.Context, client *firecracker.Client) error {
 	}
 }
 
-// Stop requests SIGTERM once, waits up to ShutdownTimeout, then escalates to
-// SIGKILL and waits up to another ShutdownTimeout. The caller's context can
-// shorten either wait. A failed kill returns immediately. A successful signal
-// does not imply exit: Exited and ResourcesReleased describe the observed state.
+// Stop shares one budget across SIGTERM, SIGKILL, reap and cleanup.
+// ShutdownTimeout caps the supplied context, which can have an earlier
+// deadline. A successful signal does not imply exit.
 // Pending processes remain owned and reaped asynchronously. Repeated Stop calls
 // retry failed kills and cleanup, never Wait or signals after observed exit.
 // Cleanup runs once per attempt and can outlive this call's bounded wait.
 func (p *Process) Stop(ctx context.Context) (Exit, error) {
-	grace, cancel := context.WithTimeout(ctx, p.timeout)
+	stop, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	p.mu.Lock()
 	var signalErr error
@@ -143,23 +205,25 @@ func (p *Process) Stop(ctx context.Context) (Exit, error) {
 		}
 	}
 	p.mu.Unlock()
+	// Reserve part of the remaining budget to observe SIGKILL and cleanup.
+	deadline, _ := stop.Deadline()
+	grace, cancelGrace := context.WithTimeout(stop, time.Until(deadline)/2)
+	defer cancelGrace()
 	select {
 	case <-p.done:
-		exit, err := p.recoverResources(grace)
+		exit, err := p.recoverResources(stop)
 		return exit, errors.Join(signalErr, err)
 	case <-grace.Done():
 	}
 	if err := p.force(); err != nil {
-		return p.result(errors.Join(signalErr, ctx.Err(), err))
+		return p.result(errors.Join(signalErr, stop.Err(), err))
 	}
-	final, cancelFinal := context.WithTimeout(ctx, p.timeout)
-	defer cancelFinal()
 	select {
 	case <-p.done:
-		exit, err := p.recoverResources(final)
+		exit, err := p.recoverResources(stop)
 		return exit, errors.Join(signalErr, err)
-	case <-final.Done():
-		return p.result(errors.Join(signalErr, final.Err()))
+	case <-stop.Done():
+		return p.result(errors.Join(signalErr, stop.Err()))
 	}
 }
 

@@ -5,34 +5,38 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 )
 
-var validID = regexp.MustCompile("^[A-Za-z0-9-]{1,64}$")
-
-func (c Config) socket() string {
-	return filepath.Join(c.BaseDir, c.ID, filepath.Base(c.FirecrackerPath), c.ID, "root", "api.sock")
-}
-
 func (c Config) args() []string {
-	return []string{
+	args := []string{
 		"--id", c.ID,
 		"--exec-file", c.FirecrackerPath,
 		"--uid", strconv.FormatUint(uint64(c.UID), 10),
 		"--gid", strconv.FormatUint(uint64(c.GID), 10),
 		"--chroot-base-dir", filepath.Join(c.BaseDir, c.ID),
 		"--cgroup-version", "2",
-		"--", "--api-sock", "/api.sock",
 	}
+	if c.Resources.root != "" {
+		parent := strings.TrimPrefix(c.Resources.root, unifiedMount+"/")
+		args = append(args, "--parent-cgroup", filepath.Join(parent, c.ID))
+	}
+	return append(args, "--", "--api-sock", "/api.sock")
 }
 
 func (c Config) validate() error {
-	if !validID.MatchString(c.ID) || c.UID == 0 || c.GID == 0 || c.UID == ^uint32(0) || c.GID == ^uint32(0) || c.StartupTimeout <= 0 || c.ShutdownTimeout <= 0 {
-		return errors.New("invalid jailer ID, unprivileged UID/GID or timeout")
+	if err := ValidateIdentity(c.ID, c.UID, c.GID); err != nil {
+		return err
+	}
+	if c.StartupTimeout <= 0 || c.ShutdownTimeout <= 0 {
+		return errors.New("invalid jailer timeout")
+	}
+	if err := c.Resources.validate(); err != nil {
+		return err
 	}
 	return c.validatePaths()
 }
@@ -59,7 +63,7 @@ func (c Config) validatePaths() error {
 	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || stat.Mode&0o077 != 0 || int64(stat.Uid) != int64(os.Geteuid()) {
 		return errors.New("base directory must be private and owned by supervisor")
 	}
-	if len(c.socket()) >= len(unix.RawSockaddrUnix{}.Path) {
+	if len(c.SocketPath()) >= len(unix.RawSockaddrUnix{}.Path) {
 		return errors.New("API socket path too long")
 	}
 	return nil
@@ -118,7 +122,9 @@ func reserve(c Config) (workspace, error) {
 	}
 	info, err := base.Lstat(c.ID)
 	if err != nil {
-		return workspace{}, errors.Join(err, base.Remove(c.ID), base.Close())
+		// Keep ownership if a created path could not be identified. Cleanup
+		// can confirm absence later, but must not delete an unknown entry.
+		return workspace{base: base, id: c.ID}, err
 	}
 	return workspace{base: base, id: c.ID, info: info}, nil
 }
@@ -130,7 +136,7 @@ func (w workspace) cleanup() error {
 		return nil
 	case err != nil:
 		return err
-	case !os.SameFile(info, w.info):
+	case w.info == nil || !os.SameFile(info, w.info):
 		return errors.New("workspace identity changed; refusing cleanup")
 	default:
 		return w.base.RemoveAll(w.id)

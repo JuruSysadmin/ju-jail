@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -177,27 +178,39 @@ func TestCleanupPermanentFailureRetainsOwnership(t *testing.T) {
 func TestPendingCleanupWaitHonorsDeadline(t *testing.T) {
 	entered := make(chan struct{})
 	unblock := make(chan struct{})
+	var attempts atomic.Int32
+	var release sync.Once
+	unblockCleanup := func() { release.Do(func() { close(unblock) }) }
 	p := completedProcess(func() error {
-		close(entered)
+		if attempts.Add(1) == 1 {
+			close(entered)
+		}
 		<-unblock
 		return nil
 	})
+	p.timeout = 50 * time.Millisecond
 	t.Cleanup(func() {
-		close(unblock)
+		unblockCleanup()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
 		defer cancel()
 		if _, err := p.Wait(ctx); err != nil {
 			t.Error(err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	exit, err := p.Stop(ctx)
-	if !errors.Is(err, context.DeadlineExceeded) || !exit.Exited || exit.ResourcesReleased {
-		t.Fatalf("expected cleanup wait deadline: %+v, %v", exit, err)
+	for range 2 {
+		exit, err := p.Stop(ctx)
+		if !errors.Is(err, context.DeadlineExceeded) || !exit.Exited || exit.ResourcesReleased {
+			t.Fatalf("expected cleanup wait deadline: %+v, %v", exit, err)
+		}
 	}
 	<-entered
-	// Once the boundary is released, the owned cleanup goroutine finishes.
+	unblockCleanup()
+	final, err := p.Wait(ctx)
+	if err != nil || !final.ResourcesReleased || final.Code != 0 || !final.Requested || attempts.Load() != 1 {
+		t.Fatalf("cleanup was not shared or exit changed: %+v, %v, attempts=%d", final, err, attempts.Load())
+	}
 }
 
 func controlledProcess(t *testing.T, kill func(*os.Process) error) *Process {
@@ -236,7 +249,7 @@ func controlledProcess(t *testing.T, kill func(*os.Process) error) *Process {
 		}
 		absent(t, c)
 	})
-	client, err := firecracker.NewClient(c.socket(), time.Second, time.Second)
+	client, err := firecracker.NewClient(c.SocketPath(), time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +306,11 @@ func TestFailedKillReturnsAndLaterExitIsReaped(t *testing.T) {
 func TestDeadlineLeavesProcessOwned(t *testing.T) {
 	// The boundary acknowledges Kill without terminating the controlled
 	// child, modeling delayed exit independently of kernel scheduling.
-	p := controlledProcess(t, func(*os.Process) error { return nil })
+	var kills atomic.Int32
+	p := controlledProcess(t, func(*os.Process) error {
+		kills.Add(1)
+		return nil
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -308,6 +325,10 @@ func TestDeadlineLeavesProcessOwned(t *testing.T) {
 	case <-p.Done():
 		t.Fatal("deadline abandoned the active process")
 	default:
+	}
+	retry, err := p.Stop(t.Context())
+	if !errors.Is(err, context.DeadlineExceeded) || retry.Exited || retry.ResourcesReleased || kills.Load() != 1 {
+		t.Fatalf("retry repeated Kill or lost ownership: %+v, %v, kills=%d", retry, err, kills.Load())
 	}
 	if err := p.child.Kill(); err != nil {
 		t.Fatal(err)
@@ -331,7 +352,7 @@ func TestStopHasPostKillBudgetWithoutCallerDeadline(t *testing.T) {
 			t.Fatalf("expected internal post-Kill deadline: %v", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("Stop exceeded both internal wait budgets")
+		t.Fatal("Stop exceeded its internal wait budget")
 	}
 }
 
@@ -448,5 +469,64 @@ func TestCleanupCancelledBeforeAttempt(t *testing.T) {
 	exit, err = p.Stop(t.Context())
 	if err != nil || !exit.ResourcesReleased {
 		t.Fatalf("cleanup not recovered: %+v, %v", exit, err)
+	}
+}
+
+func TestReleaseNotificationFollowsSuccessfulCleanup(t *testing.T) {
+	blocked := errors.New("cleanup temporarily blocked")
+	var calls, notifications atomic.Int32
+	p := completedProcess(func() error {
+		if calls.Add(1) == 1 {
+			return blocked
+		}
+		return nil
+	})
+	p.onRelease = func() { notifications.Add(1) }
+	if exit, err := p.Stop(t.Context()); exit.ResourcesReleased || !errors.Is(err, blocked) || notifications.Load() != 0 {
+		t.Fatalf("failed cleanup released ownership: %+v, %v", exit, err)
+	}
+	for range 2 {
+		if exit, err := p.Stop(t.Context()); !exit.ResourcesReleased || err != nil || notifications.Load() != 1 {
+			t.Fatalf("successful cleanup did not notify exactly once: %+v, %v", exit, err)
+		}
+	}
+}
+
+func TestReleaseNotificationDoesNotHoldProcessLock(t *testing.T) {
+	p := completedProcess(func() error { return nil })
+	entered := make(chan Exit, 1)
+	proceed := make(chan struct{})
+	resume := sync.OnceFunc(func() { close(proceed) })
+	defer resume()
+	p.onRelease = func() {
+		exit, _ := p.result(nil)
+		entered <- exit
+		<-proceed
+	}
+	p.mu.Lock()
+	p.beginRelease()
+	finished := p.releaseDone
+	p.mu.Unlock()
+	select {
+	case exit := <-entered:
+		if !exit.Exited || exit.ResourcesReleased {
+			t.Errorf("received final release before notification finished: %+v", exit)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("release notification could not read process state")
+	}
+	stopCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if exit, err := p.Stop(stopCtx); !exit.Exited || exit.ResourcesReleased || !errors.Is(err, context.Canceled) {
+		t.Errorf("Stop observed completion while notification was in flight: %+v, %v", exit, err)
+	}
+	resume()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("cleanup attempt did not publish the result")
+	}
+	if exit, err := p.Wait(t.Context()); err != nil || !exit.ResourcesReleased {
+		t.Fatalf("release did not complete after notification: %+v, %v", exit, err)
 	}
 }

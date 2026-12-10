@@ -210,6 +210,22 @@ func failedStart(t *testing.T, c Config) error {
 	return err
 }
 
+func TestFailedPreparationRemovesWorkspaceBeforeExec(t *testing.T) {
+	c := fixture(t, "normal")
+	failure := errors.New("second artifact failed validation")
+	c.PrepareGuest = func(_ context.Context, root *os.Root) error {
+		if err := root.WriteFile("first-artifact", []byte("staged"), 0o600); err != nil {
+			return err
+		}
+		return failure
+	}
+	p, err := Start(t.Context(), c)
+	if p != nil || !errors.Is(err, failure) {
+		t.Fatalf("partial provision returned %v, %v", p, err)
+	}
+	absent(t, c)
+}
+
 func TestRollback(t *testing.T) {
 	c := fixture(t, "early")
 	err := failedStart(t, c)

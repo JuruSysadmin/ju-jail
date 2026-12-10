@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,7 +23,7 @@ func hostChecks() []result {
 		checkKVM("/dev/kvm"),
 		checkCgroups("/sys/fs/cgroup"),
 		checkTUN("/dev/net/tun"),
-		checkExecutable("firecracker"),
+		checkFirecracker(runtime.GOARCH),
 		checkExecutable("jailer"),
 	}
 }

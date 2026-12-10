@@ -4,7 +4,10 @@ package jailer
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -18,6 +21,37 @@ type Config struct {
 	GID             uint32
 	StartupTimeout  time.Duration
 	ShutdownTimeout time.Duration
+	// Resources is required for guest boots. The zero policy is used by
+	// the low-level, API-only jailer smoke.
+	Resources ResourcePolicy
+	// PrepareGuest populates the reserved chroot before exec. The root is
+	// borrowed for the call. The supervisor owns rollback of its contents.
+	PrepareGuest func(context.Context, *os.Root) error
+	// Console consumes stdout. The writer must return promptly.
+	Console io.Writer
+	// OnRelease is called once after all acquired resources are freed.
+	// It runs without the Process lock and must return promptly without
+	// waiting for this cleanup attempt to finish.
+	OnRelease func()
+}
+
+var validID = regexp.MustCompile("^[A-Za-z0-9-]{1,64}$")
+
+// ValidateIdentity checks identifiers before a consumer reserves resources.
+func ValidateIdentity(id string, uid, gid uint32) error {
+	if !validID.MatchString(id) || uid == 0 || gid == 0 || uid == ^uint32(0) || gid == ^uint32(0) {
+		return errors.New("invalid jailer ID or unprivileged UID/GID")
+	}
+	return nil
+}
+
+func (c Config) guestRoot() string {
+	return filepath.Join(c.ID, filepath.Base(c.FirecrackerPath), c.ID, "root")
+}
+
+// SocketPath returns the host endpoint of a successfully started jailer.
+func (c Config) SocketPath() string {
+	return filepath.Join(c.BaseDir, c.guestRoot(), "api.sock")
 }
 
 var (
@@ -29,7 +63,7 @@ var (
 type Exit struct {
 	// Exited means the process has been reaped or failed to start.
 	Exited bool
-	// ResourcesReleased is true only after workspace removal and descriptor close.
+	// ResourcesReleased confirms removal of all owned resources and descriptor close.
 	ResourcesReleased bool
 	Code              int
 	WaitErr           error
@@ -40,7 +74,7 @@ type Exit struct {
 
 // Process supervises exit and resource release. Start returns it after readiness
 // or alongside an error when rollback leaves ownership pending.
-// The supervisor retains workspace ownership until cleanup succeeds.
+// The supervisor retains workspace and cgroup ownership until cleanup succeeds.
 // Call Stop again to retry pending cleanup, including after an error from Start.
 type Process struct {
 	child       *os.Process
@@ -55,6 +89,7 @@ type Process struct {
 	releaseDone chan struct{}
 	releaseErr  error
 	released    bool
+	onRelease   func()
 	// killProcess permits deterministic failure injection at the OS signal boundary.
 	killProcess func() error
 }
@@ -118,12 +153,18 @@ func (p *Process) beginRelease() {
 
 func (p *Process) releaseResources(done chan struct{}) {
 	err := p.release()
+	// releaseDone stays open until notification and publication finish,
+	// so a concurrent Stop cannot start a duplicate cleanup attempt.
+	if err == nil && p.onRelease != nil {
+		p.onRelease()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.releaseErr = err
 	if err == nil {
 		p.released = true
 		p.release = nil
+		p.onRelease = nil
 	}
 	close(done)
 }

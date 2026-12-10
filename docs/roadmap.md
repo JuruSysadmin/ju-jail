@@ -12,21 +12,15 @@ que uma história foi entregue e aguarda a decisão do PM. Planejado indica
 trabalho futuro. Publicação de um commit e aprovação de gates não alteram
 automaticamente o estado da história.
 
-O levantamento do backlog local encontrou duas chores de políticas e
-design aceitas. As histórias de doctor, CLI, cliente Firecracker, supervisor
-e correções do supervisor permanecem em delivered. A aprovação técnica da
-Fase 2.1 está registrada no histórico do cliente. O pivot preserva esses
-estados e as evidências anteriores.
-
 | Fase | Entrega | Estado e próximo marco |
 | --- | --- | --- |
 | 0 — Foundation & CI | Go, configuração, logging, graceful shutdown e quality gates | Implementado. Políticas e documentação consolidadas |
-| 1 — Host Capabilities | Linux/arquitetura, CPU/memória, KVM ioctl API 12, TUN, cgroups v2, binários e doctor texto/JSON | Implementado. Histórias de doctor/CLI em delivered, com validação real do host registrada |
-| 2 — Firecracker API Client | Cliente tipado por socket Unix, Swagger 1.17.0 fixado, erros e resultados indeterminados | Implementado, com integração real. História delivered e aprovação técnica da Fase 2.1 registrada |
-| 3 — Process Supervisor & Jailer | Startup, readiness, sinais, reap, workspace e rollback | Implementado. Supervisor e Fase 3.2 em delivered. Revisão independente e smoke privilegiado pendentes |
-| 4 — MicroVM Lifecycle | Ciclo de vida interno da sandbox, primeiro boot real, kernel/rootfs, rollback, shutdown e cleanup | Planejado, após concluir as pendências da Fase 3 |
-| 5 — Resource Management | Admission de CPU/memória, limites de recursos, lifetime, concorrência limitada e cgroups v2 | Planejado |
-| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado/versionado/limitado, execução de comandos, cancelamento e saída | Planejado |
+| 1 — Host Capabilities | Linux/arquitetura, CPU/memória, KVM ioctl API 12, TUN, cgroups v2, binários e doctor texto/JSON | Implementado. Doctor e CLI validados no host |
+| 2 — Firecracker API Client | Cliente tipado por socket Unix, Swagger 1.17.0 fixado, erros e resultados indeterminados | Implementado, com integração real. Aprovação técnica da Fase 2.1 registrada |
+| 3 — Process Supervisor & Jailer | Startup, readiness, sinais, reap, workspace e rollback | Implementado e aprovado tecnicamente pelo PM. Smoke privilegiado com release oficial v1.17.0 passou |
+| 4 — MicroVM Lifecycle | Ciclo de vida interno da sandbox, primeiro boot real, kernel/rootfs, rollback, shutdown e cleanup | Smoke privilegiado PASS e aceito pelo PM |
+| 5 — Resource Management | Admission de CPU/memória, limites de recursos, lifetime, concorrência limitada e cgroups v2 | Fase 5.1 com smoke real PASS e aprovação técnica. Fase 5.2 com smoke real PASS. A Fase 5.3 passou no smoke pós-correção e foi aceita pelo PM |
+| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado e limitado, execução de comandos | Planejado |
 | 7 — Filesystem & Network Isolation | Leitura/escrita, storage por sandbox, quotas, isolamento de rede e políticas explícitas | Planejado |
 | 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | Planejado |
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado |
@@ -50,35 +44,33 @@ antes da correção, testes de regressão, race detector com 20 repetições e
 gates aprovados. Os detalhes estão no contrato do
 [supervisor](architecture.md#supervisão-do-jailer).
 
-A revisão independente continua pendente no backlog. O smoke com jailer
-real retornou SKIP por falta de privilégios e precisa de execução numa
-sessão administrativa autorizada. Essa pendência deve ser concluída antes
-de avançar para o boot real.
+O PM aprovou a revisão e a integração privilegiada. O operador reportou
+TestRealJailer PASS (0.03s), exit 0, com Firecracker e jailer oficiais
+static PIE v1.17.0 e UID/GID 943. O perfil suportado e a evidência estão
+na [documentação da Fase 3.3](firecracker-binary-compatibility.md).
 
-## Próximo recorte para planejamento
+## Validação da Fase 4
 
-Preparar uma história pequena de primeiro boot real que reutilize supervisor
-e cliente Firecracker, defina kernel/rootfs confiáveis, evidência de guest
-iniciado e rollback/encerramento. Os critérios deverão distinguir processo
-ativo, API pronta e guest pronto. A futura camada Sandbox Manager deverá
-coordenar esse fluxo e preservar erros indeterminados.
+O [smoke privilegiado do primeiro boot](first-microvm-boot.md) passou em
+3.78 s. A API do VMM ficou pronta em 27.7286 ms e a requisição InstanceStart
+até o alvo multiusuário do systemd levou 1.228727678 s. Os tempos são
+observações de uma execução. O smoke também confirmou rollback após
+falha de integridade, reap, cleanup e integridade do ext4 base.
 
-A história preliminar “Validar primeiro boot real de uma sandbox local”
-foi registrada no icebox com estimativa de 5 pontos, sujeita a reavaliação
-no alinhamento. Ela está unstarted e bloqueada pelas pendências acima.
-Esse recorte ainda exige alinhamento do PM antes de código. A tarefa do
-pivot deixa o primeiro boot e todas as fases seguintes em planejamento.
+## Validação da Fase 5
 
-## Ajuste do backlog
+O [orçamento único de Stop](first-microvm-boot.md#prazo-de-stop-e-ownership)
+foi validado em smoke privilegiado de 3,37 s após a correção da Fase 4.1.
+Os [limites de cgroups v2](resource-enforcement.md) e a
+[admissão local, reservas e TTL](resource-admission.md) também passaram
+em hardware real. A Fase 5.3 corrigiu a consistência de liberação.
+Na repetição do smoke, TestRealFirstBoot passou em 7,90 s,
+TestRealResourceAdmission em 53,35 s e a unidade retornou código zero.
+O PM aceitou a infraestrutura.
 
-Nenhuma história existente de Control Plane ou distribuição entre hosts
-foi encontrada na inspeção. As histórias delivered e as evidências foram
-preservadas. A chore deste pivot registra produto, responsabilidades e
-sequenciamento. O roadmap orienta a decomposição posterior em histórias
-de até 8 pontos, com bugs e chores sem estimativa.
+## Próximo trabalho
 
-O escopo futuro exclui Control Plane próprio, scheduler de cluster,
-multi-host scheduling, orquestração distribuída, dashboard próprio,
-Kubernetes, providers de IA e orquestração de agentes. Se uma história
-nova introduzir essas responsabilidades, revise o escopo com o PM antes
-de iniciá-la.
+A Fase 6.1 cobre o Guest Agent, transporte e
+readiness via virtio-vsock. A validação real deve comprovar handshake,
+rollback e liberação dos recursos. Execução de comandos pertence
+à Fase 6.2 e requer autorização separada.
