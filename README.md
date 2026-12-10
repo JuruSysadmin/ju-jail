@@ -45,10 +45,24 @@ não exige a abertura do código derivado.
 
 ## Diagnóstico do host
 
-Compile com `go build -o bin/runner ./cmd/runner` e execute `bin/runner doctor`
+Compile com `go build -o bin/runner ./cmd/runner` e execute o diagnóstico
 com a mesma identidade e no mesmo ambiente previstos para o serviço.
-O relatório vai para stdout e o código de saída é 1 se algum requisito
-falhar. O comando sem argumentos inicia o serviço.
+
+- `bin/runner` inicia o serviço.
+- `bin/runner doctor` escreve o relatório textual em stdout.
+- `bin/runner doctor --json` escreve um objeto JSON em stdout, inclusive
+  quando um pré-requisito falha. O campo `ok` indica o resultado geral.
+  O array `checks` traz cada verificação na mesma ordem da saída textual,
+  com os campos `name`, `ok` e `detail`.
+- `bin/runner doctor --help` escreve a ajuda em stdout e dispensa as sondagens.
+
+Erros são enviados para stderr. Os códigos de saída do doctor são:
+
+| Código | Significado |
+| --- | --- |
+| 0 | Pré-requisitos satisfeitos ou ajuda solicitada |
+| 1 | Pré-requisito ausente ou erro operacional |
+| 2 | Argumentos inválidos |
 
 O doctor verifica Linux amd64 ou arm64, informa as CPUs lógicas disponíveis
 ao processo e a memória física total, abre `/dev/kvm` em leitura e escrita
@@ -57,7 +71,9 @@ montagem em `/sys/fs/cgroup`, tenta abrir `/dev/net/tun` em leitura e
 escrita e localiza `firecracker` e `jailer` no `PATH`.
 CPU e memória são informativas. A montagem verificada indica a presença
 de cgroups v2. A sondagem de TUN cobre acesso ao dispositivo. Os
-executáveis são localizados sem serem iniciados.
+executáveis são localizados sem serem iniciados. O diagnóstico consulta a
+API KVM sem criar VMs, abre o TUN sem criar interfaces e verifica a montagem
+de cgroups v2 sem testar permissões para criar ou configurar cgroups.
 
 `golang.org/x/sys/unix` fornece os wrappers Linux para a consulta de
 memória, a inspeção do filesystem de cgroups e o ioctl de KVM.
