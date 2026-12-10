@@ -1,9 +1,62 @@
-# Runner
+# Ju-Jail
 
-Runner de microVMs em Go para Linux com KVM/Firecracker. O binário oferece
-diagnóstico do host e um serviço com configuração validada, logging
-estruturado e encerramento por sinal. O cliente interno da Fase 2 está
-disponível para integração futura ao ciclo de vida das microVMs.
+A lightweight Firecracker-based sandbox runtime for isolated code execution,
+with a TypeScript SDK for AI agent applications.
+
+O Ju-Jail evolui para oferecer sandboxes em microVMs num host Linux com
+KVM. Uma aplicação externa Next.js/TypeScript consumirá uma API HTTP
+autenticada através de um SDK de alto nível. Agentes, LLMs, prompts e
+orquestração da aplicação pertencem ao consumidor externo.
+
+O produto reúne Ju-Jail Runtime em Go, Sandbox HTTP API, TypeScript SDK e
+Guest Agent. API, SDK, execução de comandos no guest e operações de arquivos
+ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
+
+## Estado atual
+
+| Estado | Componentes e evidências |
+| --- | --- |
+| Implementado | Fundação Go, configuração tipada, logging, encerramento por sinal e quality gates |
+| Implementado, delivered | Doctor texto/JSON e inspeção real de KVM API 12, TUN, cgroups v2 e executáveis |
+| Implementado, delivered | Cliente Firecracker v1.17.0, contratos Swagger fixados e testes reais da API |
+| Implementado, delivered | Supervisor do jailer e confiabilidade da Fase 3.2, incluindo cleanup recuperável e Stop limitado |
+| Pendente de revisão/validação | Revisão independente do supervisor e smoke privilegiado com jailer real, anteriormente SKIP |
+| Planejado | Primeiro boot real, Sandbox Manager, recursos, Guest Agent/vsock, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
+
+As histórias permanecem sujeitas à aceitação do PM. A correção de
+confiabilidade do supervisor está no commit `a764a99`. A capacidade de
+executar código isolado pelo produto e o SDK serão entregues nas fases
+correspondentes. A direção e o estado detalhado estão na
+[descrição do produto](docs/product.md) e no [roadmap](docs/roadmap.md).
+
+## Arquitetura pretendida
+
+A Sandbox HTTP API receberá operações de criar, inspecionar e fechar
+sandboxes, executar comandos e ler/escrever arquivos. O Sandbox Manager
+coordenará recursos, supervisor e cliente Firecracker. A comunicação com
+o Guest Agent será preferencialmente virtio-vsock. O Runtime manterá o
+ownership dos recursos mesmo quando uma requisição termine ou o consumidor
+desconecte. A aplicação Next.js poderá executar localmente ou remotamente,
+sem vínculo a um provedor específico.
+
+Os diagramas, responsabilidades e contratos propostos estão na
+[arquitetura](docs/architecture.md). O exemplo de
+[experiência do SDK](docs/product.md#experiência-pretendida-do-sdk)
+é ilustrativo e usa um nome de pacote npm provisório.
+
+## Segurança
+
+Workloads serão tratados como código potencialmente não confiável.
+O Runtime deverá aplicar rede desabilitada por padrão, políticas explícitas,
+isolamento de filesystem, limites de CPU/memória/storage, lifetime, timeouts,
+cancelamento e limites de saída e de requests/responses. A futura API será
+autenticada e autorizada por ownership da sandbox. Credenciais do Runtime
+pertencem ao código servidor do consumidor Next.js.
+
+Os módulos atuais protegem o socket Unix, os processos e o workspace
+supervisionados. Os controles de execução de workloads serão incorporados
+às respectivas fases. O [modelo de segurança](docs/product.md#ownership-e-segurança)
+define as obrigações para cada ampliação de capacidade.
 
 ## Uso
 
@@ -108,3 +161,16 @@ a versão da API no socket privado e supervisiona o processo até o reap e a
 limpeza do workspace. A interface é interna. O serviço e o doctor mantêm
 seus comandos existentes. O procedimento de smoke privilegiado está na
 [documentação de arquitetura](docs/architecture.md#supervisão-do-jailer).
+
+
+## Roadmap
+
+A sequência aprovada é fundação e CI → host capabilities → cliente
+Firecracker → supervisor/jailer → lifecycle e primeiro boot → recursos →
+Guest Agent/vsock → filesystem/rede → Sandbox HTTP API → TypeScript SDK →
+exemplos Next.js → hardening → performance.
+
+A próxima etapa é concluir a revisão e o smoke privilegiado do supervisor
+antes do recorte de primeiro boot. O Runtime poderá gerenciar várias
+sandboxes locais. O [roadmap detalhado](docs/roadmap.md) registra as
+responsabilidades e as pendências de cada fase.

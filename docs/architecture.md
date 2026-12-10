@@ -1,9 +1,164 @@
-# Arquitetura do Runner
+# Arquitetura do Ju-Jail Sandbox Runtime
 
-O entrypoint mantém o ciclo de vida do serviço e o subcomando `doctor`.
-A Fase 2 adiciona o cliente `internal/firecracker` para um VMM que já
-escuta num socket Unix conhecido. O serviço do Runner ainda não aciona
-o cliente nem provisiona microVMs.
+## Direção e implementação atual
+
+A arquitetura anterior previa evolução para orquestração de microVMs com
+VM Manager e Runner API, além de um Control Plane próprio na direção
+inicial do produto. A direção aprovada concentra o Ju-Jail num runtime
+de sandboxes locais, com Sandbox Manager interno e uma Sandbox HTTP API
+consumida por um SDK TypeScript. A aplicação externa assume a orquestração
+de agentes e os workflows de negócio.
+
+O entrypoint `cmd/runner` mantém o serviço e o subcomando `doctor`.
+`internal/config`, `internal/doctor`, `internal/firecracker`,
+`internal/jailer` e `internal/runner` permanecem com seus contratos atuais.
+O serviço atual ainda não coordena um boot de microVM. As correções da
+Fase 3.2 estão no commit `a764a99`, com testes e gates aprovados.
+A revisão independente e o smoke privilegiado do jailer seguem pendentes.
+
+A implementação atual e as entregas aguardando revisão estão no
+[roadmap](roadmap.md). A [descrição do produto](product.md) define escopo,
+consumidor, responsabilidades e segurança.
+
+## Arquitetura pretendida
+
+O diagrama mostra a direção das fases futuras. Sandbox HTTP API, Sandbox
+Manager, Resource Management, Guest Communication, Guest Agent e SDK
+ainda serão implementados. O Runtime exige Linux com acesso ao KVM.
+A aplicação Next.js pode estar no mesmo host ou em outro ambiente, desde
+que alcance o endpoint HTTP autenticado com os controles de segurança
+definidos para a implantação.
+
+```mermaid
+flowchart TD
+    subgraph Consumer["External Next.js Application"]
+        A[AI Agents]
+        T[Agent Tools]
+        SDK[Ju-Jail TypeScript SDK]
+        A --> T
+        T --> SDK
+    end
+
+    SDK -->|Authenticated HTTP| API
+
+    subgraph Runtime["Ju-Jail Runtime - Go"]
+        API[Sandbox HTTP API]
+        SM[Sandbox Manager]
+        RM[Resource Management]
+        GA[Guest Communication]
+        PS[Process Supervisor]
+        FC[Firecracker Client]
+
+        API --> SM
+        SM --> RM
+        SM --> GA
+        SM --> PS
+        SM --> FC
+    end
+
+    PS --> J[Jailer]
+    J --> VMM[Firecracker VMM]
+    FC -->|Unix Socket| VMM
+    VMM --> VM[Isolated microVM]
+    GA -->|Virtio-vsock| G[Guest Agent]
+    G --> W[Workload]
+    VM --> G
+```
+
+## Módulos e camadas
+
+| Camada | Conhecimento sob seu ownership |
+| --- | --- |
+| Firecracker Client, implementado | Contratos nativos Swagger 1.17.0, tipos, socket Unix, transporte, status HTTP e resultados indeterminados |
+| Process Supervisor, implementado | Configuração do jailer, processo, reap, readiness da API, sinais, workspace e recuperação de cleanup |
+| Sandbox Manager, planejado | Ciclo de vida interno, provisionamento, coordenação de recursos e mutações, rollback e encerramento da sandbox |
+| Resource Management, planejado | Admission local, limites, lifetime e concorrência |
+| Guest Communication, planejado | Transporte vsock, protocolo restrito/versionado, deadlines e handshake |
+| Guest Agent, planejado | Execução e operações de arquivos dentro da microVM |
+| Sandbox HTTP API, planejada | Operações externas de sandbox, autenticação, autorização e contratos |
+| TypeScript SDK, planejado | Interface de consumo, handles, serialização, erros e cancelamento |
+
+Cada camada deve ocultar as decisões que coordena. O consumidor do SDK
+precisa conhecer sandbox, comando, arquivo e resultado. Detalhes de VMM,
+sockets, PID, chroot e comunicação com guest ficam dentro dos módulos
+correspondentes. O SDK concentra conveniência e tipagem de consumo,
+enquanto o Runtime governa recursos e aplica os limites de segurança.
+
+O Runtime deverá atender várias sandboxes no host local. Control Plane próprio,
+scheduler de cluster, distribuição multi-host, Kubernetes, dashboard
+administrativo, LLMs e orquestração de agentes ficam fora do roadmap.
+
+## Proposta de Sandbox HTTP API
+
+A tabela é preliminar e não representa rotas implementadas. O desenho da
+API usará preferencialmente `net/http`, `encoding/json`, `context.Context`,
+`log/slog` e um contrato OpenAPI 3 versionado.
+
+| Método | Endpoint proposto | Responsabilidade |
+| --- | --- | --- |
+| GET | `/healthz` | Liveness do processo Runtime |
+| GET | `/readyz` | Readiness do Runtime para atender ao contrato definido |
+| POST | `/v1/sandboxes` | Criar sandbox |
+| GET | `/v1/sandboxes/{id}` | Inspecionar sandbox |
+| POST | `/v1/sandboxes/{id}/exec` | Executar comando no guest |
+| PUT | `/v1/sandboxes/{id}/files` | Escrever arquivo no guest |
+| GET | `/v1/sandboxes/{id}/files` | Ler arquivo no guest |
+| DELETE | `/v1/sandboxes/{id}` | Fechar sandbox |
+
+Readiness do Runtime, da API do VMM e do guest terão evidências próprias.
+A API deverá verificar autenticação e autorização por ownership, limites de
+recursos, tamanhos e timeouts. O contrato definitivo deverá esclarecer
+idempotência, operações longas, erros e resultados indeterminados, path de
+arquivos, desconexão e cancelamento. A API nativa do Firecracker permanece
+acessível exclusivamente ao cliente interno pelo socket Unix configurado.
+
+## SDK TypeScript e Guest Agent planejados
+
+O SDK destina-se ao lado servidor do Next.js. Avaliar TypeScript strict,
+fetch nativo, AbortSignal, pnpm, Vitest e tipos gerados do OpenAPI com
+openapi-typescript/openapi-fetch quando reduzir divergência. Dependências
+serão justificadas na implementação. As credenciais do Runtime pertencem
+ao servidor, com serialização e erros tipados e sem contornar contratos
+por `any`.
+
+A interface inicial prioriza criar/inspecionar/fechar sandboxes, executar
+comandos e ler/escrever arquivos. O nome npm e as assinaturas estão em
+discussão. A [experiência pretendida](product.md#experiência-pretendida-do-sdk)
+é ilustrativa. Streaming, diretórios, estatísticas, pause/resume e
+snapshots precisam de necessidade concreta antes de ampliar essa interface.
+
+O Guest Agent executará dentro da microVM. O protocolo host-to-guest será
+tipado, versionado, limitado e restrito, preferencialmente sobre
+virtio-vsock. Ele cobrirá readiness handshake, comandos com vetor de
+argumentos, diretório e ambiente, exit code, stdout/stderr, cancelamento e
+arquivos. SSH e conectividade IP ficam dispensáveis para essas operações.
+O agente interno permanece independente do projeto Next.js e da lógica de IA.
+
+A organização futura poderá introduzir `cmd/guest-agent`, módulos internos
+para lifecycle, recursos, guest, storage, rede e API, além de
+`api/openapi.yaml`, `sdk/typescript` e `examples`. Esses caminhos são
+ilustrativos. Pacotes e diretórios surgirão com implementação concreta e
+contratos revisados. O pivot mantém a estrutura funcional existente.
+
+## Lifecycle e segurança futuros
+
+A sandbox terá ownership, lifetime e expiração definidos no Runtime,
+independentes da duração de requests HTTP ou funções serverless.
+Comandos terão timeouts próprios e cancelamento explícito. Desconexão do
+consumidor, falhas e ausência de close exigem política de recuperação
+definida pelo Runtime. O SDK oferece close, mas o Runtime também precisa
+garantir expiração e cleanup.
+
+Código do guest é potencialmente não confiável. Admission e limites de
+CPU, memória, storage e concorrência, filesystem por sandbox, rede
+desabilitada por padrão, políticas explícitas e limites de stdout/stderr
+e requests/responses acompanham as respectivas capacidades. O Runtime
+valida entradas e ownership independentemente do SDK. Diretórios e
+credenciais do host, sockets internos, devices e capabilities permanecem
+protegidos. Requests de workloads executam comandos apenas no guest.
+O [modelo do produto](product.md#ownership-e-segurança) reúne as restrições.
+
+As seções seguintes descrevem os contratos internos já implementados.
 
 ## Contrato Firecracker
 
@@ -15,8 +170,9 @@ Os binários Firecracker e jailer inspecionados reportaram v1.17.0.
 
 O cliente manual com `net/http` cobre nove operações com modelos concretos.
 A geração Swagger seria útil se a cobertura crescesse a ponto de justificar
-manter um gerador e seu código de saída. O SDK arquivado inclui cliente
-gerado e orquestração de máquinas, além da superfície necessária nesta fase.
+manter um gerador e seu código de saída. O Firecracker Go SDK arquivado
+inclui cliente gerado e orquestração de máquinas, além da superfície
+necessária nesta fase.
 A compatibilidade dos requests e responses é verificada por testes de
 contrato contra os métodos, payloads e status da especificação.
 
@@ -71,8 +227,8 @@ Um `Client` é seguro para uso concorrente — o `http.Transport` serializa o
 acesso ao pool de conexões —, mas o cliente não serializa operações:
 mutações concorrentes sobre a mesma microVM podem se intercalar no servidor
 sequencial do Firecracker. Coordenar mutações por instância é
-responsabilidade do consumidor (o futuro VM Manager), não do cliente HTTP,
-que deliberadamente não introduz locks de ciclo de vida.
+responsabilidade do futuro Sandbox Manager. O cliente HTTP mantém o
+contrato de transporte e API.
 
 ## Falhas e testes
 

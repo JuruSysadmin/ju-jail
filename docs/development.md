@@ -1,4 +1,4 @@
-# Desenvolvimento do Runner
+# Desenvolvimento do Ju-Jail Runtime
 
 ## Raiz do projeto
 
@@ -7,6 +7,26 @@ Este diretório contém o módulo, o Makefile, o CI e a documentação atuais.
 O bootstrap no diretório pai é histórico. As políticas de contribuição
 estão no [AGENTS.md](../AGENTS.md) e os contratos implementados estão na
 [arquitetura](architecture.md).
+
+## Escopo e direção
+
+O Runtime Go mantém os módulos, CLI e quality gates existentes. O produto
+é consumido por uma aplicação Next.js externa através de uma futura API
+de sandbox e SDK TypeScript. O estado e as pendências de revisão estão no
+[roadmap](roadmap.md), e a separação de responsabilidades está na
+[descrição do produto](product.md).
+
+`cmd/runner` continua sendo o entrypoint. API HTTP, SDK e Guest Agent
+serão implementados após os marcos de lifecycle e isolamento. A interface
+TypeScript ilustrativa não é um pacote instalável.
+
+Na fase do SDK, avaliar TypeScript strict, fetch, AbortSignal, pnpm,
+Vitest e geração de tipos a partir do OpenAPI 3. Contratos e ferramentas
+serão fixados e testados quando introduzidos. O consumidor Next.js usa o
+SDK no servidor e preserva credenciais do Runtime fora do navegador.
+As dependências e os comandos atuais permanecem definidos nas tabelas
+abaixo. A especificação Swagger 2.0 do Firecracker é uma fronteira
+interna distinta do futuro contrato OpenAPI 3 da Sandbox HTTP API.
 
 ## Toolchain e versões
 
