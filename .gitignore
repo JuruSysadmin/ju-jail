@@ -1,0 +1,4 @@
+# Artefatos gerados localmente (build / cobertura)
+bin/
+coverage.out
+coverage.html
