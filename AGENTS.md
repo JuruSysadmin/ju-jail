@@ -228,35 +228,19 @@ Quality gates provide technical evidence for the design review.
   Relate resultados reais, incluindo diferenças entre validação local,
   CI remoto e integração com o host.
 
-## Revisão, backlog e controle de versão
+## Fluxo de desenvolvimento
 
-O projeto usa agilemarkdown em modo `coached`, com dados locais conforme
-o `.gitignore`. Leia `am team-agreements` em cada sessão. Acordos são
-orientações negociáveis. Ao apontar um conflito, cite a linha do acordo,
-identifique o momento e ofereça uma escolha. O PM pode sobrepor o acordo
-com uma razão. Depois de três overrides consecutivos, proponha registrar o padrão em `learnings.md`.
+Use `docs/roadmap.md` para priorizar o próximo trabalho.
 
-- Consulte e atualize backlog via MCP do `am`, ou CLI correspondente.
-  Antes de alterar status ou estimativa, execute `coach_check` ou
-  `am coach-check`. Confira possíveis efeitos de commit/push dos rituais.
-- Antes de codificar uma feature, leia a história, execute `am align`,
-  apresente o entendimento e obtenha confirmação do PM.
-- Features têm no máximo 8 pontos. Trabalho maior deve ser decomposto em
-  histórias. Bugs e chores ficam sem estimativa. Bugs entram no topo da
-  prioridade. Avise se a iteração superar a velocidade histórica.
-- Ao recusar uma ação por regra, informe a regra e um próximo passo
-  concreto.
-- Releases são marcadores de data. Histórias seguem até `delivered`.
-  Em modo coached, o PM decide aceitação ou rejeição após revisar.
-  Registre rejeições com motivo via `reject_item` ou `am reject`.
-- A revisão independente cabe ao PM ou revisor distinto do autor e deve
-  considerar diff, contratos, segurança, testes e limitações. Gates verdes
-  fornecem evidência técnica para a revisão.
-- Modo autônomo exige decisão explícita do usuário. Nesse modo, registre
-  a razão de cada autoaceitação no journal com `--note`.
-- Commit, push e publicação exigem autorização explícita. Revise o diff
-  e evite incluir alterações alheias. Preserve arquivos do diretório pai.
-  Relate qualquer efeito de versionamento inesperado.
+1. Defina o objetivo e os critérios de aceitação.
+2. Inspecione o código e os contratos vigentes.
+3. Implemente dentro do escopo autorizado.
+4. Execute testes e quality gates.
+5. Obtenha revisão independente de alguém distinto do autor.
+6. Execute a integração real quando aplicável. Operações privilegiadas
+   exigem autorização explícita.
+7. Apresente resultados, evidências e limitações.
+8. Aguarde autorização explícita para commit, push ou publicação.
 
 ## Sessões paralelas
 

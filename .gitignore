@@ -3,8 +3,5 @@ bin/
 coverage.out
 coverage.html
 
-# agilemarkdown: uso local apenas — config, backlog e views fora do repo público
-/.am/
-/runner/
-/runner.md
-/index.md
+# Arquivos históricos locais, fora da publicação
+/.project-history/
