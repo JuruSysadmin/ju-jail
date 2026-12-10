@@ -3,7 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -14,22 +17,55 @@ import (
 	"runner/internal/runner"
 )
 
+const doctorUsage = "Uso: runner doctor [--json | --help]\n" +
+	"  --json  escreve o relatório em JSON\n" +
+	"  --help  exibe esta ajuda\n"
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		// Encerra após a liberação de recursos em run.
-		_, _ = fmt.Fprintf(os.Stderr, "runner: %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runService, doctor.Run))
 }
 
-func run(args []string) error {
+func run(args []string, stdout, stderr io.Writer, serve func() error, inspect func(io.Writer, bool) error) int {
+	code, err := dispatch(args, stdout, serve, inspect)
+	if err != nil {
+		if _, writeErr := fmt.Fprintln(stderr, "runner:", err); writeErr != nil {
+			return 1
+		}
+	}
+	return code
+}
+
+func dispatch(args []string, stdout io.Writer, serve func() error, inspect func(io.Writer, bool) error) (int, error) {
 	if len(args) == 0 {
-		return runService()
+		if err := serve(); err != nil {
+			return 1, err
+		}
+		return 0, nil
 	}
-	if len(args) == 1 && args[0] == "doctor" {
-		return doctor.Run(os.Stdout)
+	if args[0] != "doctor" {
+		return 2, errors.New("uso: runner [doctor [--json | --help]]")
 	}
-	return fmt.Errorf("uso: runner [doctor]")
+
+	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	asJSON := flags.Bool("json", false, "escreve o relatório em JSON")
+	err := flags.Parse(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		if _, err := io.WriteString(stdout, doctorUsage); err != nil {
+			return 1, fmt.Errorf("escrever ajuda do doctor: %w", err)
+		}
+		return 0, nil
+	}
+	if err != nil {
+		return 2, fmt.Errorf("doctor: %w", err)
+	}
+	if flags.NArg() != 0 {
+		return 2, fmt.Errorf("doctor: argumento inesperado %q", flags.Arg(0))
+	}
+	if err := inspect(stdout, *asJSON); err != nil {
+		return 1, err
+	}
+	return 0, nil
 }
 
 func runService() error {
