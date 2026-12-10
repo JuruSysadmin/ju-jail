@@ -1,9 +1,9 @@
 # Runner
 
-Runner de microVMs em Go para Linux com KVM/Firecracker. **Fase 0** —
-fundação: processo mínimo, configuração validada, logging estruturado e
-encerramento limpo. O ciclo de vida das microVMs (Firecracker/jailer) entra
-nas próximas fases.
+Runner de microVMs em Go para Linux com KVM/Firecracker. O binário oferece
+diagnóstico do host e um serviço com configuração validada, logging
+estruturado e encerramento por sinal. O cliente interno da Fase 2 está
+disponível para integração futura ao ciclo de vida das microVMs.
 
 ## Uso
 
@@ -82,3 +82,14 @@ de cgroups v2 sem testar permissões para criar ou configurar cgroups.
 
 `golang.org/x/sys/unix` fornece os wrappers Linux para a consulta de
 memória, a inspeção do filesystem de cgroups e o ioctl de KVM.
+
+## Cliente da API Firecracker
+
+A Fase 2 implementa um cliente HTTP tipado para Firecracker v1.17.0 sobre
+um socket Unix existente. Ele cobre consulta de instância e versão,
+configuração de máquina, boot e drive, e chamadas de start, pause e resume.
+O Runner ainda não provisiona nem inicia microVMs pelo serviço.
+
+A documentação de arquitetura registra o Swagger fixado por commit e
+checksum, o ciclo de vida das conexões, timeouts, erros e estratégia de
+testes. [Arquitetura](docs/architecture.md)
