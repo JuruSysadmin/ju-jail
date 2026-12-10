@@ -148,6 +148,19 @@ func TestMutations(t *testing.T) {
 	}
 }
 
+func TestConfigureVsock(t *testing.T) {
+	client := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, http.MethodPut, "/vsock", `{"guest_cid":3,"uds_path":"/vs.sock"}`)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if err := client.ConfigureVsock(t.Context(), VsockConfig{GuestCID: 3, UDSPath: "/vs.sock"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ConfigureVsock(t.Context(), VsockConfig{GuestCID: 2, UDSPath: "/vs.sock"}); !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("reserved CID: %v", err)
+	}
+}
+
 func assertRequest(t *testing.T, r *http.Request, method, path, body string) {
 	t.Helper()
 	data, err := io.ReadAll(r.Body)

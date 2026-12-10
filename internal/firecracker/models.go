@@ -95,6 +95,12 @@ type MachineConfig struct {
 	HugePages       *HugePages   `json:"huge_pages,omitempty"`
 }
 
+// VsockConfig uses the VMM's filesystem view for the private Unix endpoint.
+type VsockConfig struct {
+	GuestCID uint32 `json:"guest_cid"`
+	UDSPath  string `json:"uds_path"`
+}
+
 // BootSource paths are resolved by Firecracker in its own filesystem view.
 type BootSource struct {
 	KernelImagePath string  `json:"kernel_image_path"`

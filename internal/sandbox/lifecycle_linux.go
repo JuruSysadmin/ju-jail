@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"runner/internal/firecracker"
 	"runner/internal/jailer"
 )
+
+const guestSocketName = "vs.sock"
 
 const bootArgs = "console=ttyS0 8250.nr_uarts=1 reboot=k panic=1 pci=off root=/dev/vda rw systemd.show_status=1 systemd.log_color=0 systemd.unit=multi-user.target"
 
@@ -22,6 +25,8 @@ type Evidence struct {
 	// Userspace measures from the InstanceStart request to the console marker.
 	Userspace                                      time.Duration
 	VMMStarted, InstanceStarted, UserspaceObserved bool
+	AgentReady                                     bool
+	AgentReadyAfterStart, AgentHandshake           time.Duration
 }
 
 type Exit struct {
@@ -36,10 +41,15 @@ type supervisedProcess interface {
 	Stop(context.Context) (jailer.Exit, error)
 }
 
-type instanceAPI interface {
+type bootConfigAPI interface {
 	ConfigureMachine(context.Context, firecracker.MachineConfig) error
 	ConfigureBootSource(context.Context, firecracker.BootSource) error
 	ConfigureDrive(context.Context, firecracker.Drive) error
+	ConfigureVsock(context.Context, firecracker.VsockConfig) error
+}
+
+type instanceAPI interface {
+	bootConfigAPI
 	StartInstance(context.Context) error
 	DescribeInstance(context.Context) (firecracker.InstanceInfo, error)
 }
@@ -95,7 +105,7 @@ func start(ctx context.Context, spec Spec, policy jailer.ResourcePolicy, release
 	defer cancel()
 	s.client, err = firecracker.NewClient(cfg.SocketPath(), spec.BootTimeout, min(spec.BootTimeout, 5*time.Second))
 	if err == nil {
-		err = s.boot(startup, spec, stream, &e)
+		err = s.boot(startup, spec, stream, &e, filepath.Join(filepath.Dir(cfg.SocketPath()), guestSocketName))
 		s.client.CloseIdleConnections()
 	}
 	if err != nil {
@@ -112,27 +122,26 @@ func verifyExecutables(ctx context.Context, spec Spec) error {
 	return checkArtifact(ctx, spec.Firecracker, io.Discard, digest{SHA256: spec.Profile.vmm})
 }
 
-func (s *Sandbox) boot(ctx context.Context, spec Spec, stream *console, e *Evidence) error {
+func (s *Sandbox) boot(ctx context.Context, spec Spec, stream *console, e *Evidence, socket string) error {
 	since, err := provision(ctx, s.client, spec, stream, e)
 	if err != nil {
 		return err
 	}
 	e.Userspace, err = awaitUserspace(ctx, stream.observed, s.process.Done(), since)
 	e.UserspaceObserved = err == nil
+	if err != nil || !spec.Profile.agent {
+		return err
+	}
+	e.AgentHandshake, err = awaitAgent(ctx, socket, s.process.Done())
+	if err == nil {
+		e.AgentReady = true
+		e.AgentReadyAfterStart = time.Since(since)
+	}
 	return err
 }
 
 func provision(ctx context.Context, api instanceAPI, spec Spec, stream *console, e *Evidence) (time.Time, error) {
-	machine := firecracker.MachineConfig{VCPUCount: spec.Profile.cpus, MemSizeMiB: spec.Profile.memory}
-	if err := api.ConfigureMachine(ctx, machine); err != nil {
-		return time.Time{}, err
-	}
-	args, kernel := bootArgs, "/"+kernelName
-	if err := api.ConfigureBootSource(ctx, firecracker.BootSource{KernelImagePath: kernel, BootArgs: &args}); err != nil {
-		return time.Time{}, err
-	}
-	path, readOnly := "/"+diskName, false
-	if err := api.ConfigureDrive(ctx, firecracker.Drive{ID: "rootfs", IsRootDevice: true, PathOnHost: &path, IsReadOnly: &readOnly}); err != nil {
+	if err := configureInstance(ctx, api, spec); err != nil {
 		return time.Time{}, err
 	}
 	since := time.Now()
@@ -149,6 +158,28 @@ func provision(ctx context.Context, api instanceAPI, spec Spec, stream *console,
 		return time.Time{}, fmt.Errorf("unexpected instance identity/state: %q %q", info.ID, info.State)
 	}
 	return since, nil
+}
+
+func configureInstance(ctx context.Context, api bootConfigAPI, spec Spec) error {
+	machine := firecracker.MachineConfig{VCPUCount: spec.Profile.cpus, MemSizeMiB: spec.Profile.memory}
+	if err := api.ConfigureMachine(ctx, machine); err != nil {
+		return err
+	}
+	args, kernel := bootArgs, "/"+kernelName
+	if err := api.ConfigureBootSource(ctx, firecracker.BootSource{KernelImagePath: kernel, BootArgs: &args}); err != nil {
+		return err
+	}
+	path, readOnly := "/"+diskName, false
+	if err := api.ConfigureDrive(ctx, firecracker.Drive{ID: "rootfs", IsRootDevice: true, PathOnHost: &path, IsReadOnly: &readOnly}); err != nil {
+		return err
+	}
+	if spec.Profile.agent {
+		cfg := firecracker.VsockConfig{GuestCID: 3, UDSPath: "/" + guestSocketName}
+		if err := api.ConfigureVsock(ctx, cfg); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Sandbox) rollback(ctx context.Context, e Evidence, err error) (*Sandbox, Evidence, error) {

@@ -138,6 +138,15 @@ func (c *Client) ConfigureBootSource(ctx context.Context, source BootSource) err
 	return mutate(ctx, c, "configure boot source", http.MethodPut, "/boot-source", source)
 }
 
+// ConfigureVsock creates the virtio-vsock device before InstanceStart.
+func (c *Client) ConfigureVsock(ctx context.Context, cfg VsockConfig) error {
+	if cfg.GuestCID < 3 || cfg.GuestCID == ^uint32(0) || !filepath.IsAbs(cfg.UDSPath) ||
+		filepath.Clean(cfg.UDSPath) != cfg.UDSPath || strings.ContainsRune(cfg.UDSPath, 0) {
+		return fmt.Errorf("configure vsock: %w", ErrInvalidValue)
+	}
+	return mutate(ctx, c, "configure vsock", http.MethodPut, "/vsock", cfg)
+}
+
 func (c *Client) ConfigureDrive(ctx context.Context, drive Drive) error {
 	if !validDriveID(drive.ID) {
 		return fmt.Errorf("configure drive: %w", ErrInvalidDriveID)
@@ -201,7 +210,7 @@ func (c *Client) ResumeInstance(ctx context.Context) error {
 // concrete payloads. The type union keeps every payload concrete (no any)
 // while avoiding five copies of the same logic; it is a closed set inside
 // this package, not an extension point — a new payload joins explicitly.
-func mutate[T MachineConfig | BootSource | Drive | instanceAction | vmState](ctx context.Context, c *Client, operation, method, path string, payload T) error {
+func mutate[T MachineConfig | BootSource | Drive | VsockConfig | instanceAction | vmState](ctx context.Context, c *Client, operation, method, path string, payload T) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("%s: encode request: %w", operation, err)
