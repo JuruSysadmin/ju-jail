@@ -1,9 +1,4 @@
-// Command runner é o ponto de entrada do Runner de microVMs.
-//
-// Nesta fase (Fase 0) o processo apenas carrega a configuração validada,
-// instala o logger estruturado, aguarda SIGINT/SIGTERM e encerra de forma
-// previsível. Nenhuma microVM é criada e nenhuma verificação de
-// Firecracker/KVM é afirmada sem ser executada de fato.
+// Command runner inicia o serviço ou diagnostica as capacidades do host.
 package main
 
 import (
@@ -15,20 +10,29 @@ import (
 	"syscall"
 
 	"runner/internal/config"
+	"runner/internal/doctor"
 	"runner/internal/runner"
 )
 
 func main() {
-	if err := run(); err != nil {
-		// Único ponto do programa que escreve em stderr e chama os.Exit:
-		// pacotes internos nunca encerram o processo, apenas retornam erros
-		// para que o cleanup em run (defer stop, por exemplo) execute antes.
+	if err := run(os.Args[1:]); err != nil {
+		// Encerra após a liberação de recursos em run.
 		_, _ = fmt.Fprintf(os.Stderr, "runner: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(args []string) error {
+	if len(args) == 0 {
+		return runService()
+	}
+	if len(args) == 1 && args[0] == "doctor" {
+		return doctor.Run(os.Stdout)
+	}
+	return fmt.Errorf("uso: runner [doctor]")
+}
+
+func runService() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("carregar configuração: %w", err)
