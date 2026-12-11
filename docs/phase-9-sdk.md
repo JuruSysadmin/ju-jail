@@ -1,9 +1,11 @@
 # Fase 9 — TypeScript SDK
 
-O pacote `@ju-jail/sdk` v0.1.0 é o cliente ESM server-side da Sandbox
-HTTP API local. Ele opera sem autenticação no mesmo host que o Runtime.
-O pacote permanece `private` enquanto o nome e o processo de publicação
-npm são avaliados. Não publique automaticamente.
+O pacote `@ju-jail2/sdk` v0.1.0 é o cliente ESM server-side da Sandbox
+HTTP API. A validação original da Fase 9 usou o modo local sem autenticação;
+esse modo agora exige seleção explícita. O acesso remoto usa
+[Cloudflare Access](cloudflare-access.md).
+Publicado no npm como `@ju-jail2/sdk` v0.1.0 (`publishConfig.access:
+public`).
 
 ## Superfície
 
@@ -18,14 +20,14 @@ npm são avaliados. Não publique automaticamente.
 
 Os tipos em `src/generated/openapi.ts` vêm de
 [openapi.yaml](openapi.yaml). Após mudanças intencionais no contrato,
-regenere com `npm run generate` em `sdk/`. O CI executa
+regenere com `npm run generate` no repositório [ju-jail-sdk](https://github.com/JuruSysadmin/ju-jail-sdk). O CI do SDK executa
 `npm run check:types` e compara a especificação com oasdiff.
 
 ## Quality gates (reexecução)
 
 | Gate | Resultado |
 | --- | --- |
-| Node.js | 24.22.2 (`sdk/.node-version`) |
+| Node.js | 24.22.2 (`ju-jail-sdk` `.node-version`) |
 | `npm ci --ignore-scripts` | Instalação reproduzível pelo lockfile |
 | `npm run check:types` | Tipos gerados sincronizados com OpenAPI |
 | `npm run typecheck` / `lint` / `test` / `build` / `audit` | Dez testes aprovados; 0 vulnerabilidades |
@@ -33,7 +35,7 @@ regenere com `npm run generate` em `sdk/`. O CI executa
 | `make check` / `make integration` | Gates Go aprovados |
 
 `node_modules/`, `dist/` e `.test-dist/` ficam fora do Git
-(`sdk/.gitignore`). Credenciais e artefatos temporários não entram no
+(`ju-jail-sdk` `.gitignore`). Credenciais e artefatos temporários não entram no
 pacote. Zero dependências npm de produção.
 
 ## Resultado do smoke em KVM
@@ -44,11 +46,13 @@ API local: script no guest com stdout, stderr e exit code, transferência
 de **30 MiB** com SHA-256 no host e no guest, cancelamento de download,
 cleanup, e reutilização da única vaga de admissão com workspace isolado.
 
-Procedimento e artefatos: [sdk/README.md](../sdk/README.md#smoke-no-linux-com-kvm).
+Procedimento e artefatos: [ju-jail-sdk README](https://github.com/JuruSysadmin/ju-jail-sdk#smoke-no-linux-com-kvm).
 
 ## Consumo a partir de outro projeto
 
-O pacote não está no registry npm. Em outro projeto Next.js no mesmo
-host, instale a partir de um tarball gerado após o build, ou via caminho
-local. Exemplos e o procedimento estão em
-[sdk/README.md](../sdk/README.md).
+```bash
+npm install @ju-jail2/sdk
+```
+
+Exemplos e o procedimento estão em
+[ju-jail-sdk](https://github.com/JuruSysadmin/ju-jail-sdk).
