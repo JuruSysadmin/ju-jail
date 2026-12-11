@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare Tunnel for Ju-Jail
+Wants=network-online.target
+After=network-online.target ju-jail-api.service
+BindsTo=ju-jail-api.service
+PartOf=ju-jail-api.service
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel-token:/etc/ju-jail/tunnel-token
+ExecStart=/opt/ju-jail/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel-token
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+[Unit]
+Description=Ju-Jail privileged sandbox supervisor
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+Slice=system.slice
+RuntimeDirectory=ju-jail
+RuntimeDirectoryMode=0755
+StateDirectory=ju-jail/w
+StateDirectoryMode=0700
+# The jailer needs the same file creation modes as the KVM smoke harness.
+UMask=0022
+Delegate=cpu memory pids
+DelegateSubgroup=runner
+# Give the supervisor the first signal so it can reap and release its guests.
+# If it cannot finish, systemd kills the remaining processes in the unit.
+KillMode=mixed
+TimeoutStopSec=45s
+Restart=on-failure
+RestartSec=2s
+ExecStart=/usr/bin/bash -euc 'echo "+cpu +memory +pids" > /sys/fs/cgroup/system.slice/ju-jail-supervisor.service/cgroup.subtree_control; exec /opt/ju-jail/bin/runner supervisor --config /etc/ju-jail/supervisor.json'

@@ -1,0 +1,29 @@
+{
+  "config": {
+    "ingress": [
+      {
+        "service": "https://127.0.0.1:8090",
+        "hostname": "sandbox-api.infrapilot.lat",
+        "originRequest": {
+          "access": {
+            "audTag": [
+              "2fdd29cdcb50781923f4bc0bc147179e7cbfc5cb830e06f3eba4c47678dbf280"
+            ],
+            "required": true,
+            "teamName": "square-dawn-a056"
+          },
+          "httpHostHeader": "127.0.0.1:8090",
+          "originServerName": "sandbox-api.infrapilot.lat",
+          "caPool": "/opt/ju-jail/tls/origin-ca.crt",
+          "noTLSVerify": false
+        }
+      },
+      {
+        "service": "http_status:404"
+      }
+    ],
+    "warp-routing": {
+      "enabled": false
+    }
+  }
+}
