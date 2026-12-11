@@ -4,8 +4,8 @@ A lightweight Firecracker-based sandbox runtime for isolated code execution,
 with a TypeScript SDK for AI agent applications.
 
 O Ju-Jail evolui para oferecer sandboxes em microVMs num host Linux com
-KVM. Uma aplicação externa Next.js/TypeScript consumirá uma API HTTP
-autenticada através de um SDK de alto nível. Agentes, LLMs, prompts e
+KVM. Uma aplicação Next.js/TypeScript poderá consumir a API HTTP local
+através de um SDK de alto nível. Agentes, LLMs, prompts e
 orquestração da aplicação pertencem ao consumidor externo.
 
 O produto reúne Ju-Jail Runtime em Go, Sandbox HTTP API, TypeScript SDK e
@@ -29,7 +29,8 @@ O binário atual mantém o nome `runner` e sua CLI.
 | Aprovado tecnicamente | [Execução limitada no guest](docs/guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62) e [Fase 7.1, arquivos via virtio-vsock](docs/guest-filesystem.md#resultado-do-smoke-privilegiado) |
 | Validado em KVM | [Isolamento dos sockets por geração e networking opt-in](docs/guest-networking.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
-| Planejado | [Sandbox HTTP API](docs/phase-8-http-api.md), SDK TypeScript e integração Next.js |
+| Validado em KVM | [Sandbox HTTP API local](docs/phase-8-http-api.md#resultado-do-smoke-em-kvm), com [OpenAPI 3.0.4](docs/openapi.yaml) |
+| Planejado | SDK TypeScript e integração Next.js |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A direção e o

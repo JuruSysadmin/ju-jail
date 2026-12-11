@@ -1,0 +1,297 @@
+openapi: 3.0.4
+info:
+  title: Ju-Jail Sandbox API
+  version: 1.0.0
+  description: Local, single-tenant API for a trusted host consumer. HTTP has no authentication. Keep the listener on loopback.
+servers:
+  - url: http://127.0.0.1:8080
+security: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      responses:
+        '204':
+          description: Frontend responds
+        default:
+          $ref: '#/components/responses/Problem'
+  /readyz:
+    get:
+      operationId: getReadiness
+      responses:
+        '204':
+          description: Supervisor can accept operations
+        '503':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes:
+    post:
+      operationId: createSandbox
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Reuse this key for the same request. Completed records are kept at least one hour while the ledger is healthy. An uncertain record is retained.
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9._~-]{1,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSandbox'
+      responses:
+        '201':
+          description: Guest Agent ready or completed creation replay
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: getSandbox
+      responses:
+        '200':
+          description: Known instance state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: stopSandbox
+      responses:
+        '202':
+          description: Cleanup remains owned by the supervisor. Repeat DELETE to observe release.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+        '204':
+          description: Sandbox released. Capacity is available again.
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes/{id}/exec:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: executeSandboxCommand
+      description: Executes only inside the guest. A lost response after submission can be indeterminate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Command'
+      responses:
+        '200':
+          description: Confirmed exit status including nonzero exit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandResult'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes/{id}/files:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+      - $ref: '#/components/parameters/FilePath'
+    get:
+      operationId: readSandboxFile
+      responses:
+        '200':
+          description: Workspace file of at most 16 KiB
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: writeSandboxFile
+      requestBody:
+        description: At most 16384 raw bytes
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: File published
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes/{id}/files/stream:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+      - $ref: '#/components/parameters/FilePath'
+    get:
+      operationId: downloadSandboxFile
+      responses:
+        '200':
+          description: Stream of at most 41943040 raw bytes. Accept contents only if the Ju-Jail-Result trailer is ok. A missing trailer signals interruption.
+          headers:
+            Trailer:
+              schema:
+                type: string
+                example: Ju-Jail-Result
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: uploadSandboxFile
+      requestBody:
+        description: At most 41943040 raw bytes. Chunked uploads are supported.
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: File published atomically
+        default:
+          $ref: '#/components/responses/Problem'
+components:
+  parameters:
+    ID:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        pattern: '^j[a-z2-7]{26}$'
+    FilePath:
+      in: query
+      name: path
+      required: true
+      description: Workspace-relative path. Parent directories must exist for writes.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 1024
+  responses:
+    Problem:
+      description: Stable error classification. Use code for programmatic handling.
+      headers:
+        X-Request-ID:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    CreateSandbox:
+      type: object
+      additionalProperties: false
+      required: [profile]
+      properties:
+        profile:
+          type: string
+          enum: [offline]
+        ttl_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: Zero uses the operator default. The configured maximum also applies.
+    Sandbox:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum: [ready, closing, released]
+        expires_at:
+          type: string
+          format: date-time
+    Command:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path:
+          type: string
+          maxLength: 4096
+          description: Absolute executable path in the guest
+        args:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 4096
+        dir:
+          type: string
+          maxLength: 4096
+          description: Absolute guest working directory
+        env:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                enum: [LANG, LC_ALL, TERM, TZ]
+              value:
+                type: string
+                maxLength: 4096
+        timeout_ns:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 30000000000
+    CommandResult:
+      type: object
+      required: [exit_code]
+      properties:
+        exit_code:
+          type: integer
+        stdout:
+          type: string
+          format: byte
+          description: Base64 of up to 64 KiB
+        stderr:
+          type: string
+          format: byte
+          description: Base64 of up to 64 KiB
+    Problem:
+      type: object
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        request_id:
+          type: string

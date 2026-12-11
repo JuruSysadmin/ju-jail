@@ -9,10 +9,12 @@ de sandboxes locais, com Sandbox Manager interno e uma Sandbox HTTP API
 consumida por um SDK TypeScript. A aplicação externa assume a orquestração
 de agentes e os workflows de negócio.
 
-O entrypoint `cmd/runner` mantém o serviço e o subcomando `doctor`.
+O entrypoint `cmd/runner` mantém o serviço padrão e o subcomando `doctor`.
+Os subcomandos `api` e `supervisor` formam a [API local](phase-8-http-api.md)
+em dois processos, com contratos [OpenAPI 3.0.4](openapi.yaml).
 `internal/config`, `internal/doctor`, `internal/firecracker`,
 `internal/jailer` e `internal/runner` permanecem com seus contratos atuais.
-O serviço atual ainda não coordena um boot de microVM. As correções da
+O modo padrão permanece separado do supervisor de microVMs. As correções da
 Fase 3.2 estão no commit `a764a99`, com testes e gates aprovados.
 O PM aprovou a revisão independente e o smoke privilegiado com a release
 oficial static PIE v1.17.0. Kernels e rootfs guest passam por aprovação
@@ -77,7 +79,7 @@ flowchart TD
 | Resource Management, implementado | Admissão local, reservas de CPU e memória de host, limites em cgroups v2 e TTL |
 | Guest Communication, planejado | Transporte vsock, protocolo restrito/versionado, deadlines e handshake |
 | Guest Agent, planejado | Execução e operações de arquivos dentro da microVM |
-| Sandbox HTTP API, planejada | Operações externas de sandbox, autenticação, autorização e contratos |
+| Sandbox HTTP API local | Operações de sandbox, contratos tipados e separação de privilégios |
 | TypeScript SDK, planejado | Interface de consumo, handles, serialização, erros e cancelamento |
 
 Cada camada deve ocultar as decisões que coordena. O consumidor do SDK
@@ -108,7 +110,7 @@ propostas para o MVP offline. A API usará `net/http`, `encoding/json`,
 | DELETE | `/v1/sandboxes/{id}` | Fechar sandbox |
 
 Readiness do Runtime, da API do VMM e do guest terão evidências próprias.
-A API deverá verificar autenticação e autorização por ownership, limites de
+A exposição remota exigirá autenticação e autorização por ownership. A API local aplica limites de
 recursos, tamanhos e timeouts. O contrato definitivo deverá esclarecer
 idempotência, operações longas, erros e resultados indeterminados, path de
 arquivos, desconexão e cancelamento. A API nativa do Firecracker permanece

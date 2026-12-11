@@ -44,6 +44,11 @@ type Profile struct {
 	agentNetwork   bool
 }
 
+// SupportsLocalAPI reports whether the manifest advertises the offline API's guest operations.
+func (p Profile) SupportsLocalAPI() bool {
+	return p.agentExec && p.agentFiles && p.agentStreams
+}
+
 type digest struct {
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size_bytes"`

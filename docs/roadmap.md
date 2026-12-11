@@ -23,7 +23,7 @@ e valide em hardware real quando aplicável.
 | 7.1 — Guest Filesystem Operations | Leitura/escrita limitada em workspace privado e escrita atômica | Aprovada tecnicamente após [smoke privilegiado em KVM](guest-filesystem.md#resultado-do-smoke-privilegiado) |
 | 7.2 — Networking | Isolamento e políticas explícitas de rede dos guests | [Smokes `files` e `network` passaram em KVM](guest-networking.md#resultado-dos-smokes-em-kvm) |
 | 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
-| 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | [Planejamento futuro](phase-8-http-api.md), após a Fase 7.3 |
+| 8 — Sandbox HTTP API | API loopback single-tenant, OpenAPI 3.0.4, supervisor via Unix socket, streaming, idempotência e limites | [Smoke privilegiado passou em KVM](phase-8-http-api.md#resultado-do-smoke-em-kvm) |
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado após a API, com [Vercel Sandbox e E2B](sdk-developer-experience.md) como referências |
 | 10 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes offline | Integração do MVP |
 | 11 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
@@ -34,6 +34,9 @@ de segurança acompanham cada capacidade. Isolamento e limites necessários
 para um boot ou execução segura precisam estar no contrato da respectiva
 entrega, mesmo quando uma fase posterior amplie admission ou políticas.
 A Fase 11 fortalece os controles existentes para operação em produção.
+Autenticação e autorização são requisitos obrigatórios antes de expor a
+Sandbox HTTP API remotamente ou atender múltiplos tenants. A Fase 8
+limita o frontend a loopback e adota um consumidor local confiável.
 
 ## Fechamento da Fase 3
 
