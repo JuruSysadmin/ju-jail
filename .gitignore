@@ -10,3 +10,6 @@ sdk/.test-dist/
 
 # Arquivos históricos locais, fora da publicação
 /.project-history/
+
+# Cloudflare Wrangler local cache
+.wrangler/

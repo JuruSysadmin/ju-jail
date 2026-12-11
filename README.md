@@ -29,7 +29,7 @@ no host. O binário atual mantém o nome `runner` e sua CLI.
 | Validado em KVM | [Isolamento dos sockets por geração e networking opt-in](docs/guest-networking.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Sandbox HTTP API local](docs/phase-8-http-api.md#resultado-do-smoke-em-kvm), com [OpenAPI 3.0.4](docs/openapi.yaml) |
-| Aprovado tecnicamente | [TypeScript SDK `@ju-jail/sdk` v0.1.0](docs/phase-9-sdk.md); smoke SDK em KVM PASS |
+| Aprovado tecnicamente | [TypeScript SDK `@ju-jail2/sdk` v0.1.0](docs/phase-9-sdk.md); smoke SDK em KVM PASS |
 | Planejado | Integração Next.js (Fase 10) |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
@@ -59,10 +59,12 @@ desconecte. A aplicação Next.js poderá executar localmente ou remotamente,
 sem vínculo a um provedor específico.
 
 Os diagramas, responsabilidades e contratos estão na
-[arquitetura](docs/architecture.md). O cliente TypeScript está em
-[`sdk/`](sdk/README.md); a experiência de referência permanece em
+[arquitetura](docs/architecture.md). O cliente TypeScript vive no
+repositório [ju-jail-sdk](https://github.com/JuruSysadmin/ju-jail-sdk)
+(`@ju-jail2/sdk` no npm); o site está em
+[ju-jail-sdk-site](https://github.com/JuruSysadmin/ju-jail-sdk-site)
+(https://sdk.infrapilot.lat/). A experiência de referência permanece em
 [docs/sdk-developer-experience.md](docs/sdk-developer-experience.md).
-O pacote é privado e não foi publicado no npm.
 
 ## Segurança
 
