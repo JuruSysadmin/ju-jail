@@ -92,9 +92,9 @@ administrativo, LLMs e orquestração de agentes ficam fora do roadmap.
 
 ## Proposta de Sandbox HTTP API
 
-A tabela é preliminar e não representa rotas implementadas. O desenho da
-API usará preferencialmente `net/http`, `encoding/json`, `context.Context`,
-`log/slog` e um contrato OpenAPI 3 versionado.
+A tabela resume o [desenho da Fase 8](phase-8-http-api.md), com rotas
+propostas para o MVP offline. A API usará `net/http`, `encoding/json`,
+`context.Context`, `log/slog` e um contrato OpenAPI 3 versionado.
 
 | Método | Endpoint proposto | Responsabilidade |
 | --- | --- | --- |

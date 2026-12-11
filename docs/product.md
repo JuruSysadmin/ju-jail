@@ -36,6 +36,9 @@ ficam sob responsabilidade dos módulos internos.
 
 ## Experiência pretendida do SDK
 
+Vercel Sandbox e E2B são as [referências primárias de experiência do
+desenvolvedor](sdk-developer-experience.md).
+
 O exemplo abaixo é uma proposta para discussão. A API e o nome
 `@ju-jail/sdk` são provisórios, e o pacote ainda será implementado.
 
