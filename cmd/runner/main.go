@@ -22,6 +22,13 @@ const doctorUsage = "Uso: runner doctor [--json | --help]\n" +
 	"  --help  exibe esta ajuda\n"
 
 func main() {
+	if handled, err := localMode(os.Args[1:]); handled {
+		if err == nil || errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		slog.New(slog.NewTextHandler(os.Stderr, nil)).ErrorContext(context.Background(), "local api stopped", "error", err)
+		os.Exit(1)
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runService, doctor.Run))
 }
 

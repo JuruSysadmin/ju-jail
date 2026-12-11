@@ -2,17 +2,24 @@
 set -euo pipefail
 
 if [[ $# != 3 && $# != 4 ]]; then
-  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream]\n' "$0" >&2
+  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream|http]\n' "$0" >&2
   exit 2
 fi
 
 test_filter='^TestRealGuestAgent$'
+package=./internal/sandbox
+unit_options=()
 if [[ $# == 4 ]]; then
   case "$4" in
     exec) test_filter='^TestRealGuestExec$' ;;
     files) test_filter='^TestRealGuestFiles$' ;;
     network) test_filter='^TestRealGuestNetwork$' ;;
     stream) test_filter='^TestRealGuestStreaming$' ;;
+    http)
+      test_filter='^TestRealLocalAPI$'
+      package=./internal/localapi
+      unit_options+=(--property=PrivateNetwork=yes)
+      ;;
     *) exit 2 ;;
   esac
 fi
@@ -45,13 +52,14 @@ smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/jj-guest-smoke.XXXXXXXX")
 trap 'if [ -f "$smoke_dir/sandbox.test" ]; then unlink "$smoke_dir/sandbox.test"; fi; rmdir "$smoke_dir"' EXIT
 (
   cd -- "$repo"
-  go test -c -tags=first_boot_integration -o "$smoke_dir/sandbox.test" ./internal/sandbox
+  go test -c -tags=first_boot_integration -o "$smoke_dir/sandbox.test" "$package"
 )
 unit="ju-jail-guest-${smoke_dir##*.}.service"
 
 sudo /usr/bin/systemd-run --unit="$unit" --slice=system.slice \
   --wait --pipe --collect --service-type=exec --expand-environment=no \
   --property='Delegate=cpu memory pids' --property=DelegateSubgroup=runner \
+  "${unit_options[@]}" \
   -- /usr/bin/bash -euc '
     test "$(/usr/bin/cat /proc/self/cgroup)" = "0::/system.slice/$1/runner"
     test "$(/usr/bin/systemctl show --value -p Delegate "$1")" = yes
@@ -63,9 +71,12 @@ sudo /usr/bin/systemd-run --unit="$unit" --slice=system.slice \
     export JU_JAIL_SMOKE_FIRECRACKER=/opt/ju-jail/firecracker/v1.17.0/firecracker
     export JU_JAIL_BOOT_MANIFEST="$3" JU_JAIL_BOOT_KERNEL="$4" JU_JAIL_BOOT_ROOTFS="$5"
     export JU_JAIL_AGENT_MANIFEST="$6/guest-boot-artifacts.json" JU_JAIL_AGENT_ROOTFS="$6/guest-rootfs.ext4"
+    if [[ "$7" == "^TestRealLocalAPI$" ]]; then
+      export JU_JAIL_API_SMOKE=1 JU_JAIL_API_UID="$8" JU_JAIL_API_GID="$9"
+    fi
     if [[ "$7" == "^TestRealGuestNetwork$" ]]; then
       export JU_JAIL_NETWORK_SMOKE_ISOLATED=1
       exec /usr/bin/unshare --net --mount --propagation private -- "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
     fi
     exec "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
-  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image" "$test_filter"
+  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image" "$test_filter" "$(id -u)" "$(id -g)"

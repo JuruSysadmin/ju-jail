@@ -77,6 +77,19 @@ type Sandbox struct {
 	expirationErr     error
 }
 
+// Status observes the instance's expiry and whether it still accepts guest work.
+// Call after Manager.Start returns the handle.
+func (s *Sandbox) Status() (time.Time, bool) {
+	s.execMu.Lock()
+	defer s.execMu.Unlock()
+	select {
+	case <-s.process.Done():
+		return s.execDeadline, true
+	default:
+		return s.execDeadline, s.execClosing || !time.Now().Before(s.execDeadline)
+	}
+}
+
 // start provisions an admitted sandbox. A nil handle means no outstanding
 // ownership; otherwise the manager keeps the handle even on failure.
 func start(ctx context.Context, spec Spec, policy jailer.ResourcePolicy, released func()) (*Sandbox, Evidence, error) {
