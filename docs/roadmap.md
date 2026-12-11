@@ -23,8 +23,8 @@ e valide em hardware real quando aplicável.
 | 7.1 — Guest Filesystem Operations | Leitura/escrita limitada em workspace privado e escrita atômica | Aprovada tecnicamente após [smoke privilegiado em KVM](guest-filesystem.md#resultado-do-smoke-privilegiado) |
 | 7.2 — Networking | Isolamento e políticas explícitas de rede dos guests | [Smokes `files` e `network` passaram em KVM](guest-networking.md#resultado-dos-smokes-em-kvm) |
 | 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
-| 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | Planejamento futuro, após a Fase 7.3 |
-| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado após a API, com Vercel Sandbox e E2B como referências |
+| 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | [Planejamento futuro](phase-8-http-api.md), após a Fase 7.3 |
+| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado após a API, com [Vercel Sandbox e E2B](sdk-developer-experience.md) como referências |
 | 10 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes offline | Integração do MVP |
 | 11 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
 | 12 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
@@ -104,3 +104,4 @@ Os smokes da Fase 7.2 validaram o isolamento dos sockets por geração e o
 networking opt-in. A Fase 7.3 acrescenta streaming de arquivos e quota do
 workspace antes da Sandbox HTTP API, do SDK e da integração server-side
 com Next.js.
+[Planejamento da Fase 8](phase-8-http-api.md).

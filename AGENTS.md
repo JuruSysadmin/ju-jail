@@ -121,7 +121,7 @@ servir, registre a conclusão e prossiga.
 | Filesystem | E2B, Kata Containers, firecracker-containerd e `os.Root` |
 | Networking | Firecracker, E2B, Flintlock, Kata Containers, firecracker-containerd, CNI, netlink e nftables |
 | Sandbox HTTP API | API do E2B, `net/http` e ferramentas de OpenAPI |
-| TypeScript SDK | Vercel Sandbox e E2B para a experiência pública. Openapi-typescript, openapi-fetch e APIs Web nativas para implementação |
+| TypeScript SDK | [Vercel Sandbox e E2B](docs/sdk-developer-experience.md) para a experiência pública. Openapi-typescript, openapi-fetch e APIs Web nativas para implementação |
 | Snapshots | Mecanismos nativos do Firecracker e padrões de snapshot e restauração nas referências |
 
 Para decisões relevantes, registre de forma concisa os projetos
@@ -129,6 +129,19 @@ efetivamente consultados, arquivos e versões ou commits examinados,
 soluções encontradas, alternativas, escolha e justificativa. Faça a
 pesquisa autonomamente como parte do desenvolvimento, com esforço
 proporcional à decisão e sem aprovação para escolhas rotineiras.
+
+### Experiência pública do SDK
+
+Antes de desenhar contratos públicos da Sandbox HTTP API ou do SDK,
+consulte Vercel Sandbox e E2B como referências primárias de experiência
+do desenvolvedor. Compare criação, execução, arquivos, imagens,
+recursos, prazos, cancelamento, comandos em segundo plano, streaming,
+portas, URLs HTTPS temporárias, snapshots, autenticação e lifecycle.
+Use padrões familiares quando atendam aos casos de uso e às garantias
+do Ju-Jail. Cada capacidade adicional precisa de uma necessidade do
+produto. Preserve a implementação Go validada e o encapsulamento de um
+runtime Firecracker self-hosted com uma superfície pública pequena.
+Consulte a [comparação de referências](docs/sdk-developer-experience.md).
 
 ## Go, tipos e dependências
 

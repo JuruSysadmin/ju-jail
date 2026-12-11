@@ -29,7 +29,7 @@ O binário atual mantém o nome `runner` e sua CLI.
 | Aprovado tecnicamente | [Execução limitada no guest](docs/guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62) e [Fase 7.1, arquivos via virtio-vsock](docs/guest-filesystem.md#resultado-do-smoke-privilegiado) |
 | Validado em KVM | [Isolamento dos sockets por geração e networking opt-in](docs/guest-networking.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
-| Planejado | Sandbox HTTP API, SDK TypeScript e integração Next.js |
+| Planejado | [Sandbox HTTP API](docs/phase-8-http-api.md), SDK TypeScript e integração Next.js |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A direção e o
