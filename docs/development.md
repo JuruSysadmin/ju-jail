@@ -12,16 +12,19 @@ estão no [AGENTS.md](../AGENTS.md) e os contratos implementados estão na
 
 O Runtime Go mantém os módulos, CLI e quality gates existentes. O produto
 é consumido por uma aplicação Next.js externa através da Sandbox HTTP API
-e do SDK TypeScript (`sdk/`). O estado e as pendências de revisão estão no
+e do SDK TypeScript ([ju-jail-sdk](https://github.com/JuruSysadmin/ju-jail-sdk)). O estado e as pendências de revisão estão no
 [roadmap](roadmap.md), e a separação de responsabilidades está na
 [descrição do produto](product.md).
 
 `cmd/runner` continua sendo o entrypoint. A API HTTP local e o Guest Agent
-estão implementados. O SDK `@ju-jail/sdk` v0.1.0 usa TypeScript strict,
+estão implementados. O SDK `@ju-jail2/sdk` v0.2.0 usa TypeScript strict,
 fetch/`node:http`, AbortSignal, `node:test`, Biome e tipos gerados do
 OpenAPI 3.0.4. O consumidor Next.js usa o SDK no servidor; a API local
-não possui autenticação e permanece em loopback. As dependências e os
-comandos atuais permanecem definidos nas tabelas abaixo. A especificação
+aplica Cloudflare Access para chamadas remotas e permanece em loopback; o
+modo local sem autenticação precisa ser explicitamente selecionado. O
+frontend verifica o JWT e o supervisor autoriza principal, scopes e
+ownership. As dependências e os comandos atuais permanecem definidos nas
+tabelas abaixo. A especificação
 Swagger 2.0 do Firecracker é uma fronteira interna distinta do contrato
 OpenAPI 3 da Sandbox HTTP API.
 
@@ -37,6 +40,8 @@ OpenAPI 3 da Sandbox HTTP API.
 | govulncheck, módulo x/vuln | v1.11.0 | `tools/go.mod` |
 | actionlint | v1.7.12 | `tools/go.mod` |
 | x/sys | v0.51.0 | `go.mod`, chamadas de infraestrutura Linux |
+| golang-jwt/jwt/v5 | v5.4.0 | Verificação JWT RS256 e claims registrados |
+| MicahParks/keyfunc/v3 | v3.9.2 | JWKS cache, rotação e refresh de `kid` desconhecido |
 | go-cmp | v0.7.0 | `go.mod`, comparações nos testes |
 | Firecracker e jailer | v1.17.0 | contrato de integração documentado |
 

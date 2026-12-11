@@ -1,12 +1,10 @@
 # Fase 8 — Sandbox HTTP API local
 
-A API atende um único consumidor confiável no host. O frontend HTTP
-escuta em loopback e a API local não possui autenticação. Qualquer
-processo capaz de alcançar o listener consegue solicitar operações de
-sandbox. Use um host ou namespace de rede reservado a consumidores
-confiáveis. A exposição remota e o uso multi-tenant exigem autenticação
-e autorização antes da implantação. Cloudflare Tunnel e reverse proxy
-externo ficam fora desta fase.
+Na entrega original da Fase 8, a API atendia um único consumidor confiável
+no host, sem autenticação. A implementação atual ainda limita o frontend
+HTTP a loopback, mas exige modo de autenticação explícito: `local` para
+desenvolvimento confiável ou `cloudflare-access` para chamadas remotas. A
+configuração remota está em [Cloudflare Access](cloudflare-access.md).
 
 ## Contrato
 
@@ -63,6 +61,7 @@ arquivo de propriedade root protegido contra escrita por terceiros.
 
 ```json
 {
+  "auth_mode": "local",
   "socket": "/run/ju-jail/supervisor.sock",
   "workspace": "/var/lib/ju-jail/work",
   "cgroup": "/sys/fs/cgroup/system.slice/ju-jail-supervisor.service",
@@ -88,7 +87,7 @@ sua unidade privilegiada e o frontend em outra unidade com
 
 ```bash
 runner supervisor --config /etc/ju-jail/supervisor.json
-runner api --listen 127.0.0.1:8080 --supervisor-socket /run/ju-jail/supervisor.sock
+runner api --listen 127.0.0.1:8080 --supervisor-socket /run/ju-jail/supervisor.sock --auth-mode local
 ```
 
 ## Limites, replay e recuperação

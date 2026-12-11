@@ -25,9 +25,10 @@ e valide em hardware real quando aplicável.
 | 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | 8 — Sandbox HTTP API | API loopback single-tenant, OpenAPI 3.0.4, supervisor via Unix socket, streaming, idempotência e limites | [Smoke privilegiado passou em KVM](phase-8-http-api.md#resultado-do-smoke-em-kvm) |
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | [Aprovado tecnicamente](phase-9-sdk.md); smoke SDK em KVM PASS |
-| 10 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes offline | Integração do MVP |
-| 11 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
-| 12 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
+| 10 — Cloudflare Access | Service Tokens, Tunnel, validação JWT/JWKS, principals, scopes, ownership, auditoria e SDK remoto | Implementação em andamento; smoke real requer configuração autorizada da conta |
+| 11 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes remotas | Após concluir a Fase 10 |
+| 12 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
+| 13 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
 
 As fases ordenam a ampliação das capacidades. Os controles fundamentais
 de segurança acompanham cada capacidade. Isolamento e limites necessários
@@ -35,8 +36,10 @@ para um boot ou execução segura precisam estar no contrato da respectiva
 entrega, mesmo quando uma fase posterior amplie admission ou políticas.
 A Fase 11 fortalece os controles existentes para operação em produção.
 Autenticação e autorização são requisitos obrigatórios antes de expor a
-Sandbox HTTP API remotamente ou atender múltiplos tenants. A Fase 8
-limita o frontend a loopback e adota um consumidor local confiável.
+Sandbox HTTP API remotamente ou atender múltiplos tenants. A Fase 10 mantém
+o origin em loopback, protegido por Cloudflare Access e autorização local
+no Runtime. O modo local sem autenticação é explícito e restrito a
+desenvolvimento confiável.
 
 ## Fechamento da Fase 3
 
@@ -74,7 +77,7 @@ O PM aceitou a infraestrutura.
 
 ## Fechamento da Fase 9
 
-A Fase 9 está tecnicamente aprovada. `@ju-jail/sdk` v0.1.0 passou nos
+A Fase 9 está tecnicamente aprovada. `@ju-jail2/sdk` v0.1.0 passou nos
 gates TypeScript (dez testes, typecheck, Biome, build, auditoria npm sem
 vulnerabilidades) e na sincronização OpenAPI. `make check` e
 `make integration` passaram. `TestRealLocalAPI` com o SDK real passou em
@@ -98,5 +101,5 @@ verificados. [Registro técnico do smoke](guest-filesystem.md#resultado-do-smoke
 
 Os smokes da Fase 7.2 validaram o isolamento dos sockets por geração e o
 networking opt-in. A Fase 7.3, a Sandbox HTTP API e o SDK TypeScript
-foram entregues e validados em KVM. A integração server-side com
-Next.js permanece na Fase 10.
+foram entregues e validados em KVM. Cloudflare Access é a Fase 10; a
+integração server-side remota com Next.js passa para a Fase 11.
