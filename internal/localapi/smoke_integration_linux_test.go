@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"runner/internal/access"
 	"runner/internal/sandbox"
 )
 
@@ -118,7 +119,8 @@ func smokeConfig(t *testing.T) SupervisorConfig {
 	manifest := filepath.Join(path, "manifest.json")
 	copySmokeFile(t, os.Getenv("JU_JAIL_AGENT_MANIFEST"), manifest, 0o600)
 	return SupervisorConfig{
-		Cgroup: os.Getenv("JU_JAIL_BOOT_CGROUP_ROOT"), Workspace: workspace,
+		AuthMode: access.ModeLocal,
+		Cgroup:   os.Getenv("JU_JAIL_BOOT_CGROUP_ROOT"), Workspace: workspace,
 		Socket: filepath.Join(path, "api.sock"), Manifest: manifest,
 		Kernel: os.Getenv("JU_JAIL_BOOT_KERNEL"), RootFS: os.Getenv("JU_JAIL_AGENT_ROOTFS"),
 		Firecracker: os.Getenv("JU_JAIL_SMOKE_FIRECRACKER"), Jailer: os.Getenv("JU_JAIL_SMOKE_JAILER"),
@@ -265,7 +267,7 @@ func TestLocalAPISmokeFrontend(t *testing.T) {
 		t.Fatal(errors.Join(err, l.Close()))
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := serveHTTP(ctx, l, frontendHandler(l.Addr().String(), socket), func() {}, logger); err != nil {
+	if err := serveHTTP(ctx, l, frontendProxyWithAuth(l.Addr().String(), newPeerTransport(socket, 0), access.ModeLocal, nil, logger), func() {}, logger, nil); err != nil {
 		t.Fatal(err)
 	}
 }

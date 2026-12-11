@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"runner/internal/access"
 	"runner/internal/sandbox"
 )
 
@@ -27,6 +28,11 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errUnavailable)
 		return
 	}
+	principal := principalFor(r)
+	if !requireScope(r, access.ScopeSandboxCreate) {
+		writeProblem(w, fault{http.StatusForbidden, "forbidden"})
+		return
+	}
 	key := r.Header.Values("Idempotency-Key")
 	if len(key) != 1 || !keyPattern.MatchString(key[0]) {
 		writeError(w, errInput)
@@ -41,7 +47,7 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInput)
 		return
 	}
-	hash, entry, start, err := s.begin(key[0], input.TTL)
+	hash, entry, start, err := s.begin(principal.ID, key[0], input.TTL)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -52,13 +58,13 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 	writeCreation(w, entry)
 }
 
-func (s *supervisor) begin(key string, ttl int) (string, creation, bool, error) {
+func (s *supervisor) begin(owner, key string, ttl int) (string, creation, bool, error) {
 	s.admission.Lock()
 	defer s.admission.Unlock()
 	if !s.ready.Load() {
 		return "", creation{}, false, errUnavailable
 	}
-	return s.records.begin(key, ttl, s.lookup)
+	return s.records.begin(owner, key, ttl, s.lookup)
 }
 
 func (s *supervisor) quiesce() {
@@ -89,8 +95,12 @@ func writeCreation(w http.ResponseWriter, entry creation) {
 	writeJSON(w, http.StatusCreated, "application/json", sandboxReply{ID: entry.ID, State: "ready", ExpiresAt: entry.Expires})
 }
 
-func (s *supervisor) find(id string) (session, error) {
+func (s *supervisor) find(id, owner string) (session, error) {
 	if !idPattern.MatchString(id) || !s.records.known(id) {
+		return nil, errMissing
+	}
+	storedOwner, exists := s.records.owner(id)
+	if !exists || storedOwner != owner {
 		return nil, errMissing
 	}
 	instance, ok := s.lookup(id)
@@ -102,7 +112,11 @@ func (s *supervisor) find(id string) (session, error) {
 
 func (s *supervisor) inspect(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	instance, err := s.find(id)
+	if !requireScope(r, access.ScopeSandboxRead) {
+		writeProblem(w, fault{http.StatusForbidden, "forbidden"})
+		return
+	}
+	instance, err := s.find(id, principalFor(r).ID)
 	if errors.Is(err, errClosed) {
 		writeJSON(w, http.StatusOK, "application/json", sandboxReply{ID: id, State: "released"})
 		return
@@ -120,7 +134,11 @@ func (s *supervisor) inspect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *supervisor) stop(w http.ResponseWriter, r *http.Request) {
-	instance, err := s.find(r.PathValue("id"))
+	if !requireScope(r, access.ScopeSandboxStop) {
+		writeProblem(w, fault{http.StatusForbidden, "forbidden"})
+		return
+	}
+	instance, err := s.find(r.PathValue("id"), principalFor(r).ID)
 	if errors.Is(err, errClosed) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -128,6 +146,9 @@ func (s *supervisor) stop(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.transfers != nil {
+		s.transfers.invalidateSandbox(r.PathValue("id"))
 	}
 	exit, err := instance.Stop(r.Context())
 	if exit.Released {
@@ -143,7 +164,11 @@ func (s *supervisor) stop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *supervisor) exec(w http.ResponseWriter, r *http.Request) {
-	instance, err := s.find(r.PathValue("id"))
+	if !requireScope(r, access.ScopeSandboxExec) {
+		writeProblem(w, fault{http.StatusForbidden, "forbidden"})
+		return
+	}
+	instance, err := s.find(r.PathValue("id"), principalFor(r).ID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -162,7 +187,15 @@ func (s *supervisor) exec(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *supervisor) file(w http.ResponseWriter, r *http.Request) (session, string, bool) {
-	instance, err := s.find(r.PathValue("id"))
+	scope := access.ScopeSandboxFilesRead
+	if r.Method == http.MethodPut {
+		scope = access.ScopeSandboxFilesWrite
+	}
+	if !requireScope(r, scope) {
+		writeProblem(w, fault{http.StatusForbidden, "forbidden"})
+		return nil, "", false
+	}
+	instance, err := s.find(r.PathValue("id"), principalFor(r).ID)
 	if err != nil {
 		writeError(w, err)
 		return nil, "", false

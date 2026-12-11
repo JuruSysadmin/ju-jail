@@ -27,6 +27,7 @@ const (
 
 type creation struct {
 	ID      string    `json:"id"`
+	Owner   string    `json:"owner,omitempty"`
 	TTL     int       `json:"ttl"`
 	Started time.Time `json:"started"`
 	Expires time.Time `json:"expires,omitzero"`
@@ -120,8 +121,12 @@ func (l *ledger) healthy() bool {
 
 // begin persists the reservation before any VM is admitted. Pending records
 // loaded after a crash represent unknown outcomes and cannot be replayed.
-func (l *ledger) begin(key string, ttl int, active func(string) (session, bool)) (string, creation, bool, error) {
-	digest := sha256.Sum256([]byte(key))
+func (l *ledger) begin(owner, key string, ttl int, active func(string) (session, bool)) (string, creation, bool, error) {
+	material := key
+	if owner != "" {
+		material = owner + "\x00" + key
+	}
+	digest := sha256.Sum256([]byte(material))
 	hash := hex.EncodeToString(digest[:])
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -136,9 +141,20 @@ func (l *ledger) begin(key string, ttl int, active func(string) (session, bool))
 	if len(l.entries) == maxRecords {
 		return "", creation{}, false, &sandboxLedgerFull
 	}
-	entry := creation{ID: "j" + strings.ToLower(rand.Text()), TTL: ttl, Started: now}
+	entry := creation{ID: "j" + strings.ToLower(rand.Text()), Owner: owner, TTL: ttl, Started: now}
 	l.entries[hash], l.pending[hash] = entry, true
 	return hash, entry, true, l.save()
+}
+
+func (l *ledger) owner(id string) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, entry := range l.entries {
+		if entry.ID == id {
+			return entry.Owner, true
+		}
+	}
+	return "", false
 }
 
 func (l *ledger) prune(now time.Time, active func(string) (session, bool)) {

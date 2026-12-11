@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"runner/internal/access"
 	"runner/internal/jailer"
 	"runner/internal/sandbox"
 )
@@ -28,21 +29,24 @@ const (
 
 // SupervisorConfig selects operator-owned artifacts and a dedicated offline pool.
 type SupervisorConfig struct {
-	Socket       string `json:"socket"`
-	Workspace    string `json:"workspace"`
-	Cgroup       string `json:"cgroup"`
-	Manifest     string `json:"manifest"`
-	Kernel       string `json:"kernel"`
-	RootFS       string `json:"rootfs"`
-	Firecracker  string `json:"firecracker"`
-	Jailer       string `json:"jailer"`
-	FrontendUID  uint32 `json:"frontend_uid"`
-	FrontendGID  uint32 `json:"frontend_gid"`
-	GuestUID     uint32 `json:"guest_uid"`
-	GuestGID     uint32 `json:"guest_gid"`
-	MaxSandboxes int    `json:"max_sandboxes"`
-	DefaultTTL   int    `json:"default_ttl_seconds"`
-	MaxTTL       int    `json:"max_ttl_seconds"`
+	AuthMode         string           `json:"auth_mode"`
+	AccessPrincipals []access.Binding `json:"access_principals,omitempty"`
+	Socket           string           `json:"socket"`
+	Workspace        string           `json:"workspace"`
+	Cgroup           string           `json:"cgroup"`
+	Manifest         string           `json:"manifest"`
+	Kernel           string           `json:"kernel"`
+	RootFS           string           `json:"rootfs"`
+	Firecracker      string           `json:"firecracker"`
+	Jailer           string           `json:"jailer"`
+	FrontendUID      uint32           `json:"frontend_uid"`
+	FrontendGID      uint32           `json:"frontend_gid"`
+	GuestUID         uint32           `json:"guest_uid"`
+	GuestGID         uint32           `json:"guest_gid"`
+	MaxSandboxes     int              `json:"max_sandboxes"`
+	DefaultTTL       int              `json:"default_ttl_seconds"`
+	MaxTTL           int              `json:"max_ttl_seconds"`
+	R2               *r2Config        `json:"r2,omitempty"`
 }
 
 // ServeSupervisor owns the only Manager for the configured workspace and cgroup.
@@ -70,17 +74,42 @@ func serveSupervisor(ctx context.Context, cfg SupervisorConfig, logger *slog.Log
 	if err := cfg.checkEmpty(); err != nil {
 		return fmt.Errorf("supervisor startup requires reconciled resources: %w", err)
 	}
-	api, err := cfg.newSupervisor(records)
+	api, err := cfg.newSupervisor(records, logger)
 	if err != nil {
 		return err
+	}
+	if cfg.R2 != nil {
+		objects, err := cfg.R2.open()
+		if err != nil {
+			return err
+		}
+		api.transfers, err = openTransfers(filepath.Join(cfg.Workspace, stateDirectory, "r2"), objects, logger)
+		if err != nil {
+			return fmt.Errorf("open transfer reservations: %w", err)
+		}
 	}
 	listener, err := listenPrivate(ctx, cfg.Socket, cfg.FrontendUID, cfg.FrontendGID)
 	if err != nil {
 		return err
 	}
+	if api.transfers != nil {
+		cleanup, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			api.transfers.cleanup(cleanup)
+		}()
+		defer func() {
+			cancel()
+			<-done
+			last, end := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer end()
+			api.transfers.sweep(last, true)
+		}()
+	}
 	api.ready.Store(true)
 	onReady()
-	err = serveHTTP(ctx, listener, api.handler(), api.quiesce, logger)
+	err = serveHTTP(ctx, listener, api.handler(), api.quiesce, logger, nil)
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return errors.Join(err, api.stopOwned(shutdown))
@@ -99,6 +128,18 @@ func lockCgroup(path string) (*os.File, error) {
 }
 
 func (cfg SupervisorConfig) validate() error {
+	switch cfg.AuthMode {
+	case access.ModeLocal:
+		if len(cfg.AccessPrincipals) != 0 {
+			return errors.New("local authentication mode does not accept Access principals")
+		}
+	case access.ModeCloudflare:
+		if err := access.ValidateBindings(cfg.AccessPrincipals); err != nil {
+			return fmt.Errorf("invalid Access principals: %w", err)
+		}
+	default:
+		return errors.New("supervisor requires an explicit local or cloudflare-access authentication mode")
+	}
 	if cfg.FrontendUID == cfg.GuestUID || cfg.FrontendGID == cfg.GuestGID {
 		return errors.New("frontend and guest require distinct non-root UIDs and GIDs")
 	}
@@ -157,8 +198,8 @@ func checkPrivateDirectory(path string) error {
 	if err := unix.Lstat(path, &st); err != nil {
 		return err
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != 0 || st.Mode&0o077 != 0 {
-		return errors.New("supervisor state requires a private root-owned directory")
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR || int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0 {
+		return errors.New("supervisor state requires a private directory owned by the supervisor")
 	}
 	return nil
 }
@@ -194,7 +235,7 @@ func (cfg SupervisorConfig) checkEmpty() error {
 	return errors.New("supervisor must belong to the delegated runner subgroup")
 }
 
-func (cfg SupervisorConfig) newSupervisor(records *ledger) (*supervisor, error) {
+func (cfg SupervisorConfig) newSupervisor(records *ledger, logger *slog.Logger) (*supervisor, error) {
 	profile, err := readProfile(cfg.Manifest)
 	if err != nil {
 		return nil, err
@@ -210,7 +251,7 @@ func (cfg SupervisorConfig) newSupervisor(records *ledger) (*supervisor, error) 
 	if err != nil {
 		return nil, err
 	}
-	return cfg.bindManager(profile, manager, records), nil
+	return cfg.bindManager(profile, manager, records, logger), nil
 }
 
 func readProfile(path string) (sandbox.Profile, error) {
@@ -257,9 +298,15 @@ func readOperatorFile(path string, limit int64) ([]byte, error) {
 	return data, errors.Join(err, f.Close())
 }
 
-func (cfg SupervisorConfig) bindManager(profile sandbox.Profile, m *sandbox.Manager, records *ledger) *supervisor {
+func (cfg SupervisorConfig) bindManager(profile sandbox.Profile, m *sandbox.Manager, records *ledger, logger *slog.Logger) *supervisor {
+	principals := make(map[string]access.Principal, len(cfg.AccessPrincipals))
+	for _, binding := range cfg.AccessPrincipals {
+		principals[binding.ServiceIdentity] = access.Principal{
+			ID: binding.Principal.ID, Scopes: append([]access.Scope(nil), binding.Principal.Scopes...),
+		}
+	}
 	return &supervisor{
-		records: records, maxTTL: cfg.MaxTTL,
+		records: records, maxTTL: cfg.MaxTTL, authMode: cfg.AuthMode, principals: principals, logger: logger,
 		lookup: func(id string) (session, bool) {
 			s, ok := m.Lookup(id)
 			if !ok {

@@ -28,10 +28,18 @@ func localMode(args []string) (bool, error) {
 	if args[0] == "api" {
 		address := flags.String("listen", "127.0.0.1:8080", "literal loopback IP and port")
 		socket := flags.String("supervisor-socket", "", "private supervisor Unix socket")
+		authMode := flags.String("auth-mode", "", "required: cloudflare-access")
+		teamDomain := flags.String("access-team-domain", "", "Cloudflare Access team origin")
+		audience := flags.String("access-audience", "", "Cloudflare Access application audience")
+		cert := flags.String("tls-cert", "", "PEM certificate for the HTTPS origin")
+		key := flags.String("tls-key", "", "PEM private key for the HTTPS origin")
 		if err := parseLocalFlags(flags, args[1:]); err != nil {
 			return true, err
 		}
-		return true, localapi.ServeFrontend(ctx, *address, *socket, logger)
+		return true, localapi.ServeFrontend(ctx, *address, *socket, localapi.FrontendAuth{
+			Mode: *authMode, TeamDomain: *teamDomain, Audience: *audience,
+			TLSCert: *cert, TLSKey: *key,
+		}, logger)
 	}
 	configPath := flags.String("config", "", "operator-owned JSON configuration")
 	if err := parseLocalFlags(flags, args[1:]); err != nil {
