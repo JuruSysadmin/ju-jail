@@ -34,52 +34,40 @@ comandos e arquivos. Endpoints Firecracker, sockets Unix, PIDs, argumentos
 do jailer, layout do chroot, ioctls KVM, locks e protocolo interno de guest
 ficam sob responsabilidade dos módulos internos.
 
-## Experiência pretendida do SDK
+## Experiência do SDK
 
-Vercel Sandbox e E2B são as [referências primárias de experiência do
-desenvolvedor](sdk-developer-experience.md).
-
-O exemplo abaixo é uma proposta para discussão. A API e o nome
-`@ju-jail/sdk` são provisórios, e o pacote ainda será implementado.
+Vercel Sandbox e E2B permanecem as [referências de experiência do
+desenvolvedor](sdk-developer-experience.md). O pacote `@ju-jail/sdk`
+v0.1.0 está implementado e aprovado na [Fase 9](phase-9-sdk.md). A API
+local opera sem autenticação; use o SDK apenas no código servidor de um
+consumidor confiável no mesmo host. O pacote permanece `private`.
 
 ```typescript
-import { JuJail } from "@ju-jail/sdk";
+import { Sandbox } from "@ju-jail/sdk";
 
-const client = new JuJail({
-  baseUrl: process.env.JU_JAIL_URL!,
-  apiKey: process.env.JU_JAIL_API_KEY!,
-});
-
-const sandbox = await client.create({
-  cpus: 1,
-  memoryMiB: 256,
-  ttlMs: 120_000,
+const sandbox = await Sandbox.create({
+  baseUrl: "http://127.0.0.1:8080",
+  ttlSeconds: 60,
 });
 
 try {
-  await sandbox.files.write(
-    "/workspace/main.py",
-    "print(2 + 2)"
+  await sandbox.writeFile("main.py", "print(2 + 2)\n");
+  const result = await sandbox.runCommand(
+    "/usr/bin/python3",
+    ["/run/ju-jail-files/workspace/main.py"],
+    { timeoutMs: 10_000 },
   );
-
-  const result = await sandbox.exec({
-    command: "python3",
-    args: ["/workspace/main.py"],
-    timeoutMs: 10_000,
-  });
-
-  console.log(result.stdout);
-  console.log(result.exitCode);
+  console.log(result.stdout.toString("utf8"), result.exitCode);
 } finally {
-  await sandbox.close();
+  await sandbox.stop();
 }
 ```
 
-A primeira superfície deverá permitir criar, inspecionar e fechar sandboxes,
-executar comandos e ler/escrever arquivos. Streaming, cancelamento de
-comandos pelo SDK, diretórios, estatísticas, pause/resume e snapshots serão
-avaliados conforme necessidade. O Runtime deverá suportar cancelamento
-e limites desde as operações correspondentes.
+A superfície cobre criar, inspecionar e fechar sandboxes, executar
+comandos, ler/escrever arquivos pequenos e transferir streams com
+confirmação de trailer. Comandos em segundo plano, portas, pause/resume
+e snapshots ficam para fases futuras. Detalhes e instalação em outro
+projeto: [sdk/README.md](../sdk/README.md).
 
 ## Fronteiras do produto
 

@@ -3,5 +3,10 @@ bin/
 coverage.out
 coverage.html
 
+# SDK TypeScript — dependências e saídas de compilação
+sdk/node_modules/
+sdk/dist/
+sdk/.test-dist/
+
 # Arquivos históricos locais, fora da publicação
 /.project-history/

@@ -2,20 +2,22 @@
 set -euo pipefail
 
 if [[ $# != 3 && $# != 4 ]]; then
-  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream|http]\n' "$0" >&2
+  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream|http|sdk]\n' "$0" >&2
   exit 2
 fi
 
 test_filter='^TestRealGuestAgent$'
 package=./internal/sandbox
 unit_options=()
+sdk_node=
+sdk_entry=
 if [[ $# == 4 ]]; then
   case "$4" in
     exec) test_filter='^TestRealGuestExec$' ;;
     files) test_filter='^TestRealGuestFiles$' ;;
     network) test_filter='^TestRealGuestNetwork$' ;;
     stream) test_filter='^TestRealGuestStreaming$' ;;
-    http)
+    http|sdk)
       test_filter='^TestRealLocalAPI$'
       package=./internal/localapi
       unit_options+=(--property=PrivateNetwork=yes)
@@ -25,6 +27,14 @@ if [[ $# == 4 ]]; then
 fi
 
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+if [[ ${4:-} == sdk ]]; then
+  sdk_node=$(realpath -- "$(type -P node)")
+  sdk_entry="$repo/sdk/examples/smoke.mjs"
+  if [[ ! -r $sdk_entry || ! -r $repo/sdk/dist/index.js ]]; then
+    printf 'SDK smoke requires npm run build in sdk/.\n' >&2
+    exit 1
+  fi
+fi
 base=$(realpath -- "$1")
 kernel=$(realpath -- "$2")
 image=$(realpath -- "$3")
@@ -74,9 +84,12 @@ sudo /usr/bin/systemd-run --unit="$unit" --slice=system.slice \
     if [[ "$7" == "^TestRealLocalAPI$" ]]; then
       export JU_JAIL_API_SMOKE=1 JU_JAIL_API_UID="$8" JU_JAIL_API_GID="$9"
     fi
+    if [[ -n "${10}" ]]; then
+      export JU_JAIL_SDK_NODE="${10}" JU_JAIL_SDK_SMOKE="${11}"
+    fi
     if [[ "$7" == "^TestRealGuestNetwork$" ]]; then
       export JU_JAIL_NETWORK_SMOKE_ISOLATED=1
       exec /usr/bin/unshare --net --mount --propagation private -- "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
     fi
     exec "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
-  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image" "$test_filter" "$(id -u)" "$(id -g)"
+  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image" "$test_filter" "$(id -u)" "$(id -g)" "$sdk_node" "$sdk_entry"

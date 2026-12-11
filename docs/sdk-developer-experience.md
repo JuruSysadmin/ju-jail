@@ -1,10 +1,9 @@
 # Referências de experiência do SDK
 
 Vercel Sandbox e E2B são as referências primárias para o fluxo público
-do Ju-Jail. A comparação abaixo orienta o futuro desenho da Sandbox
-HTTP API e do SDK TypeScript. Os contratos definitivos pertencem às
-respectivas fases. O Ju-Jail continua sendo um runtime Firecracker
-self-hosted, com uma superfície pública pequena. [Vercel Sandbox](https://vercel.com/docs/sandbox),
+do Ju-Jail. A comparação abaixo orienta os contratos da Sandbox HTTP API
+e do SDK TypeScript. A implementação atende consumidores Node.js no
+mesmo host que o Runtime. [Vercel Sandbox](https://vercel.com/docs/sandbox),
 [exemplos](https://vercel.com/docs/sandbox/examples),
 [SDK](https://vercel.com/docs/sandbox/sdk) e [E2B](https://github.com/e2b-dev/E2B).
 
@@ -29,10 +28,11 @@ SDK TypeScript no commit `2a6afdcb96a522c57da8598f0e564f348af7cf79`.
 
 ## Aplicação ao Ju-Jail
 
-- O fluxo inicial parte de um cliente autenticado no código servidor,
-  seguido de criação, uso de um handle pronto, execução, transferência
-  de arquivos e encerramento explícito. O SDK concentra serialização,
-  autenticação do cliente, cancelamento e interpretação de resultados.
+- O fluxo inicial parte de um cliente local no código servidor e passa
+  por criação, uso de um handle pronto, execução, transferência de
+  arquivos e encerramento explícito. O SDK concentra serialização,
+  cancelamento e interpretação de resultados. A API local opera sem
+  autenticação.
   O Runtime governa ownership, admission, expiração, reap e cleanup,
   inclusive quando o cliente se desconecta.
 - Prefira um executável e seus argumentos como dados separados, com
@@ -40,19 +40,18 @@ SDK TypeScript no commit `2a6afdcb96a522c57da8598f0e564f348af7cf79`.
   diferente de zero como resultado confirmado e os erros de execução,
   transporte ou resultado indeterminado como condições distintas.
   Preserve o workspace relativo, o suporte binário e os limites
-  validados nas operações de arquivo da Fase 7.1. A API pública pode
-  agrupar operações sem exigir os mesmos agrupamentos no Go.
+  validados nas operações de arquivo da Fase 7.1. O SDK oferece
+  `writeFile`, pois o contrato vigente escreve um arquivo por operação.
 - Deixe explícita a diferença entre o TTL da sandbox, o prazo de
   execução de um comando e o cancelamento da espera do consumidor.
   Preserve a distinção entre cancelamento solicitado e conclusão
   confirmada, e a ausência de reenvio automático de mutações com
   resultado indeterminado. Imagens e recursos devem expressar escolhas
   que o operador pode autorizar e o Runtime consegue admitir.
-- Comandos em segundo plano, streaming, portas, URLs HTTPS e snapshots
+- Comandos em segundo plano, portas, URLs HTTPS e snapshots
   dependem de casos de uso e do suporte correspondente no Runtime.
   Para comandos desse tipo, o desenho deve tratar ownership, espera
-  e término de forma explícita. Para streaming, deve definir limites
-  de saída e backpressure. Para URLs, deve definir política de
+  e término de forma explícita. Para URLs, deve definir política de
   ingresso, autenticação e expiração. Para snapshots, deve explicitar
   estado persistido e semântica de restauração.
 - Aplique *A Philosophy of Software Design* com módulos profundos.
@@ -61,3 +60,34 @@ SDK TypeScript no commit `2a6afdcb96a522c57da8598f0e564f348af7cf79`.
   Runtime. Use semântica familiar quando ela satisfizer o produto.
   Nomes e padrões de serviços gerenciados servem como referência para
   a interface, sem exigir mudanças na infraestrutura Go validada.
+
+## Transporte e geração do SDK
+
+- `openapi-typescript` gera DTOs diretamente do OpenAPI 3.0.4. O CI
+  verifica regeneração e compara o contrato com a base usando oasdiff.
+  Avaliamos `openapi-fetch` para as chamadas tipadas. Fetch nativo
+  atende às operações com respostas limitadas. `node:http` e
+  `stream.pipeline` atendem aos fluxos incrementais, pois o download
+  precisa ler o trailer `Ju-Jail-Result` após o último byte.
+  [openapi-typescript](https://openapi-ts.dev/), [openapi-fetch](https://openapi-ts.dev/openapi-fetch/),
+  [Trailers HTTP](https://nodejs.org/docs/latest/api/http.html#messagetrailers),
+  [pipeline](https://nodejs.org/docs/latest/api/stream.html#streampipelinesource-transforms-destination-options),
+  [oasdiff](https://www.oasdiff.com/docs), [TypeScript](https://www.typescriptlang.org/docs/tsconfig/).
+- O filesystem do E2B também trabalha com corpos binários e streams.
+  O SDK Ju-Jail confirma o trailer gerado pela sua própria API antes de
+  devolver sucesso. A suíte usa `node:test` com HTTP em loopback, e
+  o pacote tem zero dependências npm em produção.
+  [Filesystem E2B](https://github.com/e2b-dev/E2B/blob/main/packages/js-sdk/src/sandbox/filesystem/index.ts),
+  [Node.js test runner](https://nodejs.org/docs/latest/api/test.html).
+
+## Referências de infraestrutura
+
+A revisão das fronteiras preservou o HTTP local como único transporte
+do SDK. Os componentes abaixo pertencem ao Runtime ou ao guest.
+
+| Referência | Fronteira preservada |
+| --- | --- |
+| [Firecracker vsock](https://github.com/firecracker-microvm/firecracker/blob/main/docs/vsock.md) e [Firecracker Go SDK](https://github.com/firecracker-microvm/firecracker-go-sdk) | O Go controla a VM e o transporte do guest. |
+| [Flintlock](https://github.com/liquidmetal-dev/flintlock) e [Kata Agent](https://github.com/kata-containers/kata-containers/tree/main/src/agent) | O ciclo de vida e os agentes subordinados permanecem atrás do supervisor. |
+| [containerd/cgroups](https://github.com/containerd/cgroups/blob/main/cgroup2/manager.go) e [Firecracker containerd](https://github.com/firecracker-microvm/firecracker-containerd/blob/main/docs/shim-design.md) | Isolamento, limites, reap e limpeza continuam de responsabilidade do Runtime. |
+| [mdlayher/vsock](https://github.com/mdlayher/vsock/blob/main/vsock_linux_test.go) | As conexões do guest têm lifecycle próprio e o SDK usa os prazos e resultados da API. |

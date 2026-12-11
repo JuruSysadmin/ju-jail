@@ -24,7 +24,7 @@ e valide em hardware real quando aplicável.
 | 7.2 — Networking | Isolamento e políticas explícitas de rede dos guests | [Smokes `files` e `network` passaram em KVM](guest-networking.md#resultado-dos-smokes-em-kvm) |
 | 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | 8 — Sandbox HTTP API | API loopback single-tenant, OpenAPI 3.0.4, supervisor via Unix socket, streaming, idempotência e limites | [Smoke privilegiado passou em KVM](phase-8-http-api.md#resultado-do-smoke-em-kvm) |
-| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado após a API, com [Vercel Sandbox e E2B](sdk-developer-experience.md) como referências |
+| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | [Aprovado tecnicamente](phase-9-sdk.md); smoke SDK em KVM PASS |
 | 10 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes offline | Integração do MVP |
 | 11 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
 | 12 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
@@ -72,25 +72,18 @@ Na repetição do smoke, TestRealFirstBoot passou em 7,90 s,
 TestRealResourceAdmission em 53,35 s e a unidade retornou código zero.
 O PM aceitou a infraestrutura.
 
-## Próximo trabalho
+## Fechamento da Fase 9
 
-Na [Fase 6.1](guest-agent-vsock.md#resultado-do-smoke-privilegiado),
-`TestRealGuestAgent` passou em 32,26 s e a unidade systemd terminou com
-`0/SUCCESS`. Duas microVMs tiveram handshakes independentes de
-9,718568 ms e 2,575319 ms. O handshake após reutilizar o ID levou
-1,855262 ms. O teste confirmou rollback sem agente, cgroups, reap,
-cleanup, reutilização do ID e integridade da imagem base.
-
-A [Fase 6.2](guest-agent-vsock.md#fase-62--execução-limitada-de-comandos)
-adiciona execução síncrona e limitada de comandos via virtio-vsock. O
-[smoke privilegiado da Fase 6.2](guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62)
-passou em hardware real após a correção de `CAP_SETUID`.
-`TestRealGuestExec` passou em 13,45 s e a unidade
-`ju-jail-guest-EUIsicxL.service` terminou com `0/SUCCESS`. O teste
-confirmou execução, timeout, cancelamento, cleanup de descendentes,
-reap do VMM, reutilização do ID e da reserva e integridade da imagem
-base.
-
+A Fase 9 está tecnicamente aprovada. `@ju-jail/sdk` v0.1.0 passou nos
+gates TypeScript (dez testes, typecheck, Biome, build, auditoria npm sem
+vulnerabilidades) e na sincronização OpenAPI. `make check` e
+`make integration` passaram. `TestRealLocalAPI` com o SDK real passou em
+5,69 s; a unidade systemd terminou com `0/SUCCESS`. O smoke confirmou
+execução, transferência de 30 MiB com SHA-256, cancelamento, cleanup e
+reutilização da capacidade.
+[Registro técnico](phase-9-sdk.md). O pacote permanece privado; publicação
+npm fica fora desta entrega. A Fase 10 (integração Next.js) não começa
+aqui.
 
 ## Fechamento da Fase 7.1 e direção do MVP
 
@@ -104,7 +97,6 @@ reutilização dos dois IDs e integridade das duas imagens foram
 verificados. [Registro técnico do smoke](guest-filesystem.md#resultado-do-smoke-privilegiado).
 
 Os smokes da Fase 7.2 validaram o isolamento dos sockets por geração e o
-networking opt-in. A Fase 7.3 acrescenta streaming de arquivos e quota do
-workspace antes da Sandbox HTTP API, do SDK e da integração server-side
-com Next.js.
-[Planejamento da Fase 8](phase-8-http-api.md).
+networking opt-in. A Fase 7.3, a Sandbox HTTP API e o SDK TypeScript
+foram entregues e validados em KVM. A integração server-side com
+Next.js permanece na Fase 10.

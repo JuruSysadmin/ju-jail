@@ -34,6 +34,10 @@ func TestRealLocalAPI(t *testing.T) {
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	t.Cleanup(stop)
 	cfg := smokeConfig(t)
+	sdk := os.Getenv("JU_JAIL_SDK_SMOKE")
+	if sdk != "" {
+		cfg.MaxSandboxes = 1
+	}
 	run, cancel := context.WithCancel(ctx)
 	ready, serveDone := make(chan struct{}), make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -55,7 +59,41 @@ func TestRealLocalAPI(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	host := startSmokeFrontend(t, ctx, cfg)
+	if sdk != "" {
+		runSDKSmoke(t, ctx, host, cfg, sdk)
+		return
+	}
 	runAPISmoke(t, ctx, host, cfg)
+}
+
+func runSDKSmoke(t *testing.T, ctx context.Context, host string, cfg SupervisorConfig, script string) {
+	t.Helper()
+	node := os.Getenv("JU_JAIL_SDK_NODE")
+	if !filepath.IsAbs(node) || !filepath.IsAbs(script) {
+		t.Fatal("SDK smoke requires absolute Node and script paths")
+	}
+	cmd := exec.CommandContext(ctx, node, script, host)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{
+		Uid: cfg.FrontendUID, Gid: cfg.FrontendGID, Groups: []uint32{},
+	}}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("SDK smoke: %v", err)
+	}
+	for _, dir := range []string{cfg.Cgroup, cfg.Workspace} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && entry.Name() != "runner" && entry.Name() != stateDirectory &&
+				entry.Name() != ".socket-generation" {
+				t.Errorf("SDK smoke left directory %s", filepath.Join(dir, entry.Name()))
+			}
+		}
+	}
+	t.Log("SDK smoke completed and left no sandbox cgroups or workspaces")
 }
 
 func smokeConfig(t *testing.T) SupervisorConfig {

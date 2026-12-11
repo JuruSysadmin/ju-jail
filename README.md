@@ -9,10 +9,9 @@ através de um SDK de alto nível. Agentes, LLMs, prompts e
 orquestração da aplicação pertencem ao consumidor externo.
 
 O produto reúne Ju-Jail Runtime em Go, Sandbox HTTP API, TypeScript SDK e
-Guest Agent. A execução de comandos, as operações de arquivos no guest e
-o networking opt-in passaram em smokes no host. A Fase 7.3 acrescenta
-streaming de arquivos e quota do workspace antes da Sandbox HTTP API.
-O binário atual mantém o nome `runner` e sua CLI.
+Guest Agent. A execução de comandos, as operações de arquivos no guest, o
+networking opt-in, a API HTTP local e o SDK TypeScript passaram em smokes
+no host. O binário atual mantém o nome `runner` e sua CLI.
 
 ## Estado atual
 
@@ -30,7 +29,8 @@ O binário atual mantém o nome `runner` e sua CLI.
 | Validado em KVM | [Isolamento dos sockets por geração e networking opt-in](docs/guest-networking.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Sandbox HTTP API local](docs/phase-8-http-api.md#resultado-do-smoke-em-kvm), com [OpenAPI 3.0.4](docs/openapi.yaml) |
-| Planejado | SDK TypeScript e integração Next.js |
+| Aprovado tecnicamente | [TypeScript SDK `@ju-jail/sdk` v0.1.0](docs/phase-9-sdk.md); smoke SDK em KVM PASS |
+| Planejado | Integração Next.js (Fase 10) |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A direção e o
@@ -58,10 +58,11 @@ ownership dos recursos mesmo quando uma requisição termine ou o consumidor
 desconecte. A aplicação Next.js poderá executar localmente ou remotamente,
 sem vínculo a um provedor específico.
 
-Os diagramas, responsabilidades e contratos propostos estão na
-[arquitetura](docs/architecture.md). O exemplo de
-[experiência do SDK](docs/product.md#experiência-pretendida-do-sdk)
-é ilustrativo e usa um nome de pacote npm provisório.
+Os diagramas, responsabilidades e contratos estão na
+[arquitetura](docs/architecture.md). O cliente TypeScript está em
+[`sdk/`](sdk/README.md); a experiência de referência permanece em
+[docs/sdk-developer-experience.md](docs/sdk-developer-experience.md).
+O pacote é privado e não foi publicado no npm.
 
 ## Segurança
 
