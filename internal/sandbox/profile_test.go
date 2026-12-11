@@ -52,11 +52,24 @@ func TestGuestAgentProfileSelectsVerifiedDerivedDisk(t *testing.T) {
 	withImage := strings.Replace(withProtocol, `"artifacts": [`, `"artifacts": [`+entry, 1)
 
 	p, err := ReadProfile(strings.NewReader(withImage))
-	if err != nil || !p.agent || p.rootFS.SHA256 != derived {
+	if err != nil || !p.agent || p.agentFiles || p.rootFS.SHA256 != derived {
 		t.Fatalf("derived profile: %+v, %v", p, err)
+	}
+	const files = `"guest_agent_files": true`
+	withFiles := strings.Replace(withImage, `"guest_agent_protocol": 1`, `"guest_agent_protocol": 1, "guest_agent_exec": true, `+files, 1)
+	p, err = ReadProfile(strings.NewReader(withFiles))
+	if err != nil || !p.agentExec || !p.agentFiles || p.agentStreams || p.rootFS.SHA256 != derived {
+		t.Fatalf("filesystem profile: %+v, %v", p, err)
+	}
+	const stream = `"guest_agent_streams": true`
+	p, err = ReadProfile(strings.NewReader(strings.Replace(withFiles, files, files+", "+stream, 1)))
+	if err != nil || !p.agentStreams {
+		t.Fatalf("streaming profile: %+v, %v", p, err)
 	}
 	for _, invalid := range []string{
 		withProtocol,
+		strings.Replace(withFiles, files, stream, 1),
+		strings.Replace(withFiles, `, "guest_agent_exec": true`, "", 1),
 		strings.Replace(withImage, `, "guest_agent_protocol": 1`, "", 1),
 		strings.Replace(withImage, `"guest_agent_protocol": 1`, `"guest_agent_protocol": 2`, 1),
 		strings.Replace(withImage, derived, "invalid", 1),
@@ -64,5 +77,19 @@ func TestGuestAgentProfileSelectsVerifiedDerivedDisk(t *testing.T) {
 		if _, err := ReadProfile(strings.NewReader(invalid)); err == nil {
 			t.Fatal("accepted incomplete or unsupported agent profile")
 		}
+	}
+}
+
+func TestExecutionProfileRequiresAgent(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/first-boot-artifacts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const network = `"networking": false`
+	const capability = `"guest_agent_exec": true`
+	base := string(raw)
+	withExec := strings.Replace(base, network, network+", "+capability, 1)
+	if _, err := ReadProfile(strings.NewReader(withExec)); err == nil {
+		t.Fatal("execution capability accepted without an agent protocol")
 	}
 }

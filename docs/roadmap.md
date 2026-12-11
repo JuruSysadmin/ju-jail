@@ -19,11 +19,13 @@ e valide em hardware real quando aplicável.
 | 3 — Process Supervisor & Jailer | Startup, readiness, sinais, reap, workspace e rollback | Implementado e aprovado tecnicamente pelo PM. Smoke privilegiado com release oficial v1.17.0 passou |
 | 4 — MicroVM Lifecycle | Ciclo de vida interno da sandbox, primeiro boot real, kernel/rootfs, rollback, shutdown e cleanup | Smoke privilegiado PASS e aceito pelo PM |
 | 5 — Resource Management | Admission de CPU/memória, limites de recursos, lifetime, concorrência limitada e cgroups v2 | Fase 5.1 com smoke real PASS e aprovação técnica. Fase 5.2 com smoke real PASS. A Fase 5.3 passou no smoke pós-correção e foi aceita pelo PM |
-| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado e limitado, execução de comandos | Transporte e readiness da Fase 6.1 validados em [smoke privilegiado](guest-agent-vsock.md#resultado-do-smoke-privilegiado). Execução de comandos planejada para a 6.2 |
-| 7 — Filesystem & Network Isolation | Leitura/escrita, storage por sandbox, quotas, isolamento de rede e políticas explícitas | Planejado |
-| 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | Planejado |
-| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado |
-| 10 — Next.js Integration | Exemplos servidor de criação, tool integration externa, Python/JavaScript, arquivos e cleanup | Planejado |
+| 6 — Guest Agent & Vsock | Guest readiness, protocolo tipado e limitado, execução de comandos | Fase 6.1 validada em [hardware real](guest-agent-vsock.md#resultado-do-smoke-privilegiado). Fase 6.2 validada em [smoke Firecracker/jailer](guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62) com saída `0/SUCCESS` |
+| 7.1 — Guest Filesystem Operations | Leitura/escrita limitada em workspace privado e escrita atômica | Aprovada tecnicamente após [smoke privilegiado em KVM](guest-filesystem.md#resultado-do-smoke-privilegiado) |
+| 7.2 — Networking | Isolamento e políticas explícitas de rede dos guests | [Smokes `files` e `network` passaram em KVM](guest-networking.md#resultado-dos-smokes-em-kvm) |
+| 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
+| 8 — Sandbox HTTP API | API versionada, OpenAPI 3, autenticação, autorização, ownership, validação e timeouts | Planejamento futuro, após a Fase 7.3 |
+| 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | Planejado após a API, com Vercel Sandbox e E2B como referências |
+| 10 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes offline | Integração do MVP |
 | 11 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
 | 12 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
 
@@ -69,7 +71,36 @@ O PM aceitou a infraestrutura.
 
 ## Próximo trabalho
 
-A [Fase 6.1](guest-agent-vsock.md) cobre o Guest Agent, transporte e
-readiness via virtio-vsock. A validação real deve comprovar handshake,
-rollback e liberação dos recursos. Execução de comandos pertence
-à Fase 6.2 e requer autorização separada.
+Na [Fase 6.1](guest-agent-vsock.md#resultado-do-smoke-privilegiado),
+`TestRealGuestAgent` passou em 32,26 s e a unidade systemd terminou com
+`0/SUCCESS`. Duas microVMs tiveram handshakes independentes de
+9,718568 ms e 2,575319 ms. O handshake após reutilizar o ID levou
+1,855262 ms. O teste confirmou rollback sem agente, cgroups, reap,
+cleanup, reutilização do ID e integridade da imagem base.
+
+A [Fase 6.2](guest-agent-vsock.md#fase-62--execução-limitada-de-comandos)
+adiciona execução síncrona e limitada de comandos via virtio-vsock. O
+[smoke privilegiado da Fase 6.2](guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62)
+passou em hardware real após a correção de `CAP_SETUID`.
+`TestRealGuestExec` passou em 13,45 s e a unidade
+`ju-jail-guest-EUIsicxL.service` terminou com `0/SUCCESS`. O teste
+confirmou execução, timeout, cancelamento, cleanup de descendentes,
+reap do VMM, reutilização do ID e da reserva e integridade da imagem
+base.
+
+
+## Fechamento da Fase 7.1 e direção do MVP
+
+A Fase 7.1 está tecnicamente aprovada. `TestRealGuestFiles` passou
+em 12,88 s e o unit systemd terminou com `0/SUCCESS` em 12,909 s.
+O smoke confirmou script no workspace, conteúdo textual, binário e
+vazio, isolamento entre duas microVMs e rejeição de arquivos,
+permissões e tamanhos inválidos. A escrita atômica preservou o destino
+quando o tmpfs atingiu `ENOSPC`. Reap, liberação das reservas,
+reutilização dos dois IDs e integridade das duas imagens foram
+verificados. [Registro técnico do smoke](guest-filesystem.md#resultado-do-smoke-privilegiado).
+
+Os smokes da Fase 7.2 validaram o isolamento dos sockets por geração e o
+networking opt-in. A Fase 7.3 acrescenta streaming de arquivos e quota do
+workspace antes da Sandbox HTTP API, do SDK e da integração server-side
+com Next.js.

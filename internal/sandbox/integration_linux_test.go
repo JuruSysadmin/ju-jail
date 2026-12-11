@@ -176,6 +176,12 @@ func smokeSpec(t *testing.T) Spec {
 	}
 	t.Logf("workspace base: %s", dir)
 	t.Cleanup(func() {
+		// Generation state belongs to the private base, not any
+		// individual sandbox. Remove only that file before checking that
+		// all instance workspaces were released.
+		if err := os.Remove(filepath.Join(dir, ".socket-generation")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
 		if err := os.Remove(dir); err != nil {
 			t.Error(err)
 		}

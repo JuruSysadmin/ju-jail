@@ -12,10 +12,9 @@ import (
 func awaitAgent(ctx context.Context, socket string, exited <-chan struct{}) (time.Duration, error) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			return 0, fmt.Errorf("await guest agent: %w", err)
-		}
+	var unavailable error
+wait:
+	for ctx.Err() == nil {
 		select {
 		case <-exited:
 			return 0, errors.New("VMM exited before guest handshake")
@@ -34,12 +33,17 @@ func awaitAgent(ctx context.Context, socket string, exited <-chan struct{}) (tim
 			}
 			return time.Since(started), nil
 		}
+		unavailable = err
 		select {
 		case <-exited:
 			return 0, errors.New("VMM exited before guest handshake")
 		case <-ctx.Done():
-			return 0, fmt.Errorf("await guest agent: %w", ctx.Err())
+			break wait
 		case <-ticker.C:
 		}
 	}
+	if unavailable != nil {
+		return 0, fmt.Errorf("await guest agent: %w (last probe: %w)", ctx.Err(), unavailable)
+	}
+	return 0, fmt.Errorf("await guest agent: %w", ctx.Err())
 }

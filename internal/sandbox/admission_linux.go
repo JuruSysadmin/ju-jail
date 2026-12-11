@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"net/netip"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
+	"runner/internal/guestnet"
 	"runner/internal/jailer"
 )
 
@@ -17,6 +20,7 @@ type Capacity struct {
 	MaxSandboxes                   int
 	CPUMillicores, HostMemoryBytes uint64
 	DefaultTTL, MaxTTL             time.Duration
+	Network                        *NetworkConfig
 }
 
 // CapacityError reports which configured budget rejected a request.
@@ -43,8 +47,9 @@ type reservation struct {
 	timer    *time.Timer
 	released chan struct{}
 
-	usingInstance   bool
+	instanceUsers   int
 	cleanupComplete bool
+	networkBlock    netip.Prefix
 }
 
 // launchSandbox allows tests to drive the real admission and expiry flow
@@ -76,6 +81,11 @@ func NewManager(delegated string, capacity Capacity) (*Manager, error) {
 }
 
 func newManager(root string, capacity Capacity, launch launchSandbox) *Manager {
+	if capacity.Network != nil {
+		network := *capacity.Network
+		network.Deny = slices.Clone(network.Deny)
+		capacity.Network = &network
+	}
 	return &Manager{root: root, capacity: capacity, launch: launch, entries: make(map[string]*reservation)}
 }
 
@@ -85,6 +95,9 @@ func (c Capacity) validate() error {
 	}
 	if c.DefaultTTL <= 0 || c.MaxTTL < c.DefaultTTL {
 		return errors.New("default TTL must be positive and no greater than maximum TTL")
+	}
+	if c.Network != nil {
+		return c.Network.Validate()
 	}
 	return nil
 }
@@ -109,7 +122,7 @@ func chargeFor(l jailer.ResourceLimits) (resourceCharge, error) {
 	return resourceCharge{cpu: millis, memory: l.MemoryBytes}, nil
 }
 
-func (m *Manager) reserve(ctx context.Context, id string, charge resourceCharge, ttl time.Duration) (*reservation, error) {
+func (m *Manager) reserve(ctx context.Context, id string, charge resourceCharge, ttl time.Duration, network bool) (*reservation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -129,9 +142,13 @@ func (m *Manager) reserve(ctx context.Context, id string, charge resourceCharge,
 	if charge.memory > m.capacity.HostMemoryBytes-m.used.memory {
 		return nil, &CapacityError{Resource: "host memory"}
 	}
+	block, err := m.networkBlock(network)
+	if err != nil {
+		return nil, err
+	}
 	lease := &reservation{
 		id: id, charge: charge, deadline: time.Now().Add(ttl),
-		released: make(chan struct{}), usingInstance: true,
+		released: make(chan struct{}), instanceUsers: 1, networkBlock: block,
 	}
 	m.entries[id] = lease
 	m.used.cpu += charge.cpu
@@ -139,10 +156,41 @@ func (m *Manager) reserve(ctx context.Context, id string, charge resourceCharge,
 	return lease, nil
 }
 
+// Called with mu held. Leases remain attached to entries through Released.
+func (m *Manager) networkBlock(enabled bool) (netip.Prefix, error) {
+	if !enabled {
+		return netip.Prefix{}, nil
+	}
+	taken := make(map[netip.Prefix]bool, len(m.entries))
+	for _, entry := range m.entries {
+		taken[entry.networkBlock] = true
+	}
+	for n := range m.capacity.Network.Blocks() {
+		block := m.capacity.Network.Block(n)
+		if !taken[block] {
+			return block, nil
+		}
+	}
+	return netip.Prefix{}, &CapacityError{Resource: "network addresses"}
+}
+
+func (m *Manager) validateEgress(spec Spec) error {
+	if spec.Egress == nil {
+		return nil
+	}
+	if m.capacity.Network == nil || !spec.Profile.agentNetwork {
+		return errors.New("sandbox egress requires a network-enabled host and guest profile")
+	}
+	return spec.Egress.Validate(*m.capacity.Network)
+}
+
 // Start admits and provisions a sandbox. A returned handle with an error
 // remains registered until the supervisor confirms full release.
 func (m *Manager) Start(ctx context.Context, spec Spec) (*Sandbox, Evidence, error) {
 	if err := spec.validate(); err != nil {
+		return nil, Evidence{}, err
+	}
+	if err := m.validateEgress(spec); err != nil {
 		return nil, Evidence{}, err
 	}
 	ttl := spec.TTL
@@ -163,9 +211,14 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Sandbox, Evidence, err
 	if err != nil {
 		return nil, Evidence{}, err
 	}
-	lease, err := m.reserve(ctx, spec.ID, charge, ttl)
+	lease, err := m.reserve(ctx, spec.ID, charge, ttl, spec.Egress != nil)
 	if err != nil {
 		return nil, Evidence{}, err
+	}
+	if spec.Egress != nil {
+		egress := *spec.Egress
+		egress.Allow = slices.Clone(egress.Allow)
+		spec.network = &guestnet.Lease{Block: lease.networkBlock, Host: *m.capacity.Network, Policy: egress}
 	}
 	return m.provision(ctx, spec, policy, lease)
 }
@@ -189,9 +242,10 @@ func (m *Manager) provision(ctx context.Context, spec Spec, policy jailer.Resour
 func (m *Manager) finishProvision(r *reservation, s *Sandbox) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r.usingInstance = false
+	r.instanceUsers--
 	if s != nil {
 		s.released = r.released
+		s.execDeadline = r.deadline
 		s.holdGuestRequest = func() func() { return m.holdGuestRequest(r) }
 	}
 	if s == nil || r.cleanupComplete {
@@ -210,25 +264,25 @@ func (m *Manager) release(r *reservation) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r.cleanupComplete = true
-	if !r.usingInstance {
+	if r.instanceUsers == 0 {
 		m.drop(r)
 	}
 }
 
-// Prevent reuse of the instance socket while a guest shutdown request is
-// in flight. Stop serializes requests on the same handle.
+// Prevent reuse of the instance socket while guest shutdown or operation
+// I/O is in flight. Both may hold a reference during Stop.
 func (m *Manager) holdGuestRequest(r *reservation) func() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r.cleanupComplete || m.entries[r.id] != r {
 		return nil
 	}
-	r.usingInstance = true
+	r.instanceUsers++
 	return func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		r.usingInstance = false
-		if r.cleanupComplete {
+		r.instanceUsers--
+		if r.cleanupComplete && r.instanceUsers == 0 {
 			m.drop(r)
 		}
 	}

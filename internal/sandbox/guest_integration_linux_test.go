@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"runner/internal/jailer"
 )
 
 func TestRealGuestAgent(t *testing.T) {
@@ -103,10 +101,31 @@ func bootAgent(t *testing.T, ctx context.Context, m *Manager, delegated string, 
 
 func assertAgentSocket(t *testing.T, spec Spec, id string) {
 	t.Helper()
-	cfg := jailer.Config{ID: id, BaseDir: spec.BaseDir, FirecrackerPath: spec.Firecracker}
-	socket := filepath.Join(filepath.Dir(cfg.SocketPath()), guestSocketName)
-	stat, err := os.Lstat(socket)
-	if err != nil || stat.Mode()&os.ModeSocket == 0 {
-		t.Fatalf("missing Firecracker vsock endpoint for %s: %v", id, err)
+	_, _ = generationEndpoints(t, spec, id)
+}
+
+func generationEndpoints(t *testing.T, spec Spec, id string) (string, string) {
+	t.Helper()
+	root := filepath.Join(spec.BaseDir, id, filepath.Base(spec.Firecracker), id, "root")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
 	}
+	var api, guest string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.Type()&os.ModeSocket == 0 || len(name) != 8 {
+			continue
+		}
+		switch name[0] {
+		case 'a':
+			api = filepath.Join(root, name)
+		case 'v':
+			guest = filepath.Join(root, name)
+		}
+	}
+	if api == "" || guest == "" {
+		t.Fatalf("missing generation endpoints for %s", id)
+	}
+	return api, guest
 }

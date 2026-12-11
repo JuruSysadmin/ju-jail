@@ -1,6 +1,6 @@
 # Fase 6 — Guest Agent e virtio-vsock
 
-O recorte de transporte e readiness da Fase 6.1 foi aprovado. A execução de comandos exige autorização separada.
+O transporte e o readiness da Fase 6.1 foram verificados em hardware real. A Fase 6.2 foi autorizada após essa validação.
 
 ## Evidência de entrada
 
@@ -83,7 +83,7 @@ lista `x/crypto@v0.60.0`, `x/term@v0.48.0` e `x/text@v0.44.0`
 após o ajuste. Recomenda-se repetir a verificação com o grafo final da
 implementação e manter o piso corrigido de `x/net`. O ensaio validou
 a compilação, e a operação AF_VSOCK no guest depende do smoke da 6.1.
-A dependência ainda não foi incorporada ao Runtime.
+A Fase 6.1 incorporou `mdlayher/vsock@v1.4.0` com `x/net@v0.64.0`.
 [Versão corrigida de x/net](https://github.com/golang/net/tree/v0.64.0).
 
 ## Fase 6.1 — Guest Agent e transporte
@@ -127,62 +127,197 @@ A dependência ainda não foi incorporada ao Runtime.
 
 ## Fase 6.2 — Execução limitada de comandos
 
-- Adicionar somente `Sandbox.Exec(ctx, Command) (Result, error)`.
-  Propor `Path` absoluto no guest, `Args []string`, `Dir` absoluto
-  no guest e entradas de ambiente tipadas por nome e valor, com
-  allowlist, duplicatas rejeitadas e defaults fixos. Não herdar o
-  ambiente do host nem disponibilizar credenciais. Retorno com
-  `Stdout` e `Stderr` em bytes separados e `ExitCode` para processo
-  iniciado com saída conhecida. Exit code diferente de zero é um
-  resultado de execução. Falha de startup, timeout, cancelamento,
-  tamanho excedido, sandbox encerrada, incompatibilidade e falha de
-  transporte têm erros distintos.
-- Valores iniciais para teste e ajuste antes de estabilizar o contrato:
-  frame máximo 256 KiB, pedido até 32 KiB, até 64 argumentos de 4 KiB,
-  até 32 entradas de ambiente e 64 KiB por stream. O limite de frame
-  inclui o overhead de JSON e da codificação base64 dos bytes.
-  Uma execução e uma conexão ativa por sandbox, duração máxima inicial
-  de 30 s limitada pelo TTL e pelo prazo do consumidor. O guest
-  valida independentemente, limita memória e cancela em excesso de saída.
-- Usar `os/exec` dentro do guest, com vetor de argumentos separado,
-  identidade de workload distinta da do agente e sem shell implícito.
-  Fechar a conexão no cancelamento; o agente observa EOF enquanto
-  executa e mantém um deadline próprio. Fechamento ou timeout no host
-  sem resposta terminal pode coexistir com resultado indeterminado
-  depois de submeter a operação. Nenhum replay automático. Na conexão
-  viva, uma resposta terminal só indica cleanup quando este foi
-  confirmado.
-  [Contrato Go de processos e pipes](https://pkg.go.dev/os/exec).
-- Um grupo de processos permite sinalizar descendentes cooperativos.
-  Um descendente que muda de sessão ou grupo pode escapar. Recomenda-se
-  uma folha cgroup v2 por execução **dentro do guest**, com colocação
-  antes do exec e encerramento da árvore, inclusive sob forks concorrentes.
-  Verificar no guest a delegação systemd, `cgroup.kill`,
-  `cgroup.events` e o caminho de criação atômica via
-  `UseCgroupFD` ou lançamento por unidade systemd dedicada. Manter
-  a troca de credenciais numa fronteira local pequena e auditável.
-  O workload não recebe permissão de migração de cgroups. Confirmar
-  o reap único do processo direto e o reap de órfãos pelo PID 1 do
-  guest. Um grupo ocupado ou cleanup não comprovado impede nova
-  execução; a microVM ainda pode ser encerrada pelo supervisor.
-  [Cgroups v2](https://docs.kernel.org/admin-guide/cgroup-v2.html).
-  [Criação de processo no cgroup](https://man7.org/linux/man-pages/man2/clone.2.html#DESCRIPTION).
-- Coordenar admissão de Exec e Stop/TTL na sandbox. Encerramento fecha
-  a admissão, cancela I/O e usa o mesmo orçamento de Stop. O Manager
-  mantém ID e reserva até o reap do VMM, o cleanup físico e o fim das
-  operações que ainda possam acessar o socket, conforme a Fase 5.3.
-  Testar perda de transporte, cancelamento, execução concorrente com
-  Stop/TTL, capacidade preservada e reutilização segura do ID.
-- Smoke opt-in com comandos controlados para stdout, stderr, exit code,
-  timeout/cancelamento e cleanup de um descendente que muda de sessão.
-  Verificar cgroups de host, workspace, reserva e SHA-256 da base.
-  Registrar as latências de execução e shutdown separadamente das
-  métricas de boot e da duração total.
+```go
+result, err := sandbox.Exec(ctx, Command{
+    Path: "/bin/echo",
+    Args: []string{"Hello from Ju-Jail"},
+})
+```
 
-## Validação
+`Path` e `Dir` são caminhos absolutos canônicos no guest. `Dir` começa em
+`/` quando omitido. O agente inicia o executável diretamente e passa os
+argumentos como recebidos, inclusive strings vazias. O diretório precisa
+existir e permitir acesso à identidade do workload. O ambiente inicial
+contém `PATH=/usr/bin:/bin`, `HOME=/nonexistent` e `LANG=C`. As únicas
+sobrescritas permitidas são `LANG`, `LC_ALL`, `TERM` e `TZ`, sem duplicatas.
+A entrada padrão é `/dev/null`. O ambiente e as credenciais do host ficam
+fora do guest.
 
-A Fase 6.1 usa testes unitários sem root e smoke opt-in em uma unidade
-systemd delegada. A Fase 6.2 depende de autorização separada.
+| Limite | Política |
+| --- | --- |
+| Pedido | 32 KiB de JSON, excluindo os 4 bytes do comprimento |
+| Argumentos e caminhos | Até 64 argumentos. Cada argumento, caminho e valor de ambiente aceita até 4 KiB de UTF-8 sem NUL |
+| Ambiente | Até quatro entradas da lista permitida |
+| Resposta | 256 KiB de JSON. Stdout e stderr são bytes em base64 no protocolo |
+| Saída | Até 64 KiB por stream. O primeiro byte excedente aciona cleanup. A resposta preserva até 64 KiB de cada stream como saída parcial |
+| Duração | 30 s por padrão e como máximo. O contexto do consumidor e o TTL podem encerrar a espera antes. O guest tem prazo próprio e orçamento de 2 s para confirmar saída da árvore e reap direto, com prazos separados para I/O |
+| Admissão | Uma execução por sandbox e uma conexão atendida por vez pelo agente. Ocupação no host retorna imediatamente. A fila de conexões é a finita do listener do kernel |
+| Tarefas | 16 na folha por execução, incluindo threads, sob o teto de 64 tarefas da unidade |
+
+### Protocolo e resultados
+
+A versão 1 mantém o handshake existente e acrescenta os tipos `exec` e
+`exec_result`. O manifesto declara `guest_agent_exec: true` para habilitar
+`Exec`. Imagens da Fase 6.1 continuam aptas a realizar o handshake. Cada
+conexão abre a porta VSock, transmite um frame com o comando e recebe um
+frame terminal. O request inclui `path`, `args`, `dir`, `env` e
+`timeout_ns`. A resposta tem status, `stdout`, `stderr` e `exit_code`.
+Campos desconhecidos, mensagens truncadas e tamanhos acima do limite
+encerram o protocolo. O servidor envia rejeição tipada para versão incompatível.
+
+| Retorno | Significado |
+| --- | --- |
+| `nil` com resultado | Processo saiu. Qualquer valor de 0 a 255 é um resultado, com `128 + sinal` para saída por sinal |
+| `ErrInvalidCommand`, `ErrExecutableNotFound`, `ErrCommandStart` | Entrada inválida, executável ou interpretador ausente, ou outra falha de início |
+| `ErrCommandTimeout`, `ErrOutputLimit` | Limite do guest atingido. Pode retornar saída parcial e `ExitCode: -1` |
+| `context.Canceled`, `context.DeadlineExceeded` | O consumidor cancelou ou terminou a espera. O timeout confirmado pelo guest também satisfaz `context.DeadlineExceeded` |
+| `ErrExecUnavailable`, `ErrExecBusy`, `ErrSandboxClosed` | Imagem sem suporte, execução em andamento ou sandbox encerrando |
+| `ErrTransport`, `ErrGuestProtocolVersion` | Falha no canal ou versão incompatível |
+| `ErrOutcomeUnknown` | A transmissão do comando começou e faltou resposta terminal válida. Pode vir junto com cancelamento, prazo ou sandbox encerrada |
+
+O fechamento da conexão solicita cancelamento no guest. O agente vigia
+EOF ou dados adicionais enquanto executa e mantém o watchdog independente.
+Uma resposta terminal completa confirma cleanup e prevalece sobre um
+cancelamento local concorrente. Sem essa resposta, o consumidor pode
+retornar antes do cleanup e deve tratar os efeitos do comando como
+indeterminados. O transporte nunca repete uma execução.
+
+### Supervisão e fronteira de privilégios no guest
+
+A unidade systemd é a fronteira privilegiada dentro da microVM. O agente
+usa UID 0 para administrar o subtree root-owned da própria unidade e
+conserva apenas `CAP_SETUID` e `CAP_SETGID` para configurar a identidade
+do filho. O parser e a supervisão compartilham esse processo. A unidade
+restringe acesso a filesystem e devices, criação de sockets a AF_VSOCK e
+mantém `NoNewPrivileges` herdado. O listener aceita apenas o CID do host.
+Na inicialização, o agente valida a delegação, o estado de
+`NoNewPrivileges`, as duas capabilities efetivas e permitidas, o
+controlador pids e a disponibilidade de
+`cgroup.kill`. O serviço usa `DelegateSubgroup=agent` para manter o processo
+fora da raiz que habilita `+pids`.
+[Delegação systemd](https://systemd.io/CGROUP_DELEGATION/).
+
+`os/exec` usa `UseCgroupFD` para criar o filho na folha antes do
+workload rodar. O filho troca UID e GID para 61000, sem grupos
+suplementares e sem receber o descritor da folha. O UID é numérico e
+está livre no ext4 base aprovado. O kernel só permite
+migração com acesso de escrita aos controles pertinentes. A execução
+distribui stdout e stderr em pipes separados. O agente faz um único
+`Wait` do filho direto e aplica `cgroup.kill` inclusive após saída
+normal, cobrindo os descendentes em outros grupos de processo ou sessões.
+A folha só é removida após `cgroup.events` indicar `populated 0` e o filho
+direto ter sido recolhido. O PID 1 do guest recolhe órfãos.
+[Criação atômica no cgroup](https://man7.org/linux/man-pages/man2/clone.2.html).
+[Controles cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html).
+
+Uma falha de supervisão encerra o agente antes de aceitar outra execução.
+O systemd é o supervisor de último recurso de todos os processos da
+unidade. A sandbox continua dona do VMM, inclusive se o agente falhar ou
+uma resposta se perder. Stop e TTL fecham a admissão de Exec, cancelam I/O
+e seguem a política existente de parada e reap do VMM. O Manager mantém
+ID e reserva até o cleanup físico e o fim dos acessos aos endpoints da
+instância. A contagem de referências cobre Exec e o pedido de shutdown
+simultaneamente.
+
+### Imagem e smoke privilegiado da Fase 6.2
+
+A receita gera o ELF Linux amd64 estático, o ext4 derivado, o manifesto
+e `SHA256SUMS`, valida a imagem com e2fsck e verifica a base antes e depois.
+Duas construções independentes com Go 1.27.5 e e2fsprogs 1.47.4
+produziram os mesmos bytes nos quatro arquivos. A imagem base manteve
+seu digest do manifesto aprovado.
+
+| Artefato | SHA-256 local observado |
+| --- | --- |
+| `guest-agent` | `5e1631a6e4ab1b42f61ec95d6c8ce9439c960b0f4b127584ec00449e778f93ef` |
+| `guest-rootfs.ext4` | `1d488ec830b000a6fe326e1ac9d75326a801ddeb881713338d531d0b06e28c56` |
+| `guest-boot-artifacts.json` | `88d1e5b67b4bad0501a93bcdceaf5b5b07e7032ea0f3e92049a7b912250115c1` |
+
+No host Linux x86_64 com KVM, systemd com `DelegateSubgroup=`, UID/GID
+943 e Firecracker/jailer v1.17.0 instalados em `/opt/ju-jail`, use os
+comandos abaixo.
+
+```bash
+cd /home/jurusysadmin/projetos/ju-jail/runner
+eval "$(mise env -s bash)"
+build_dir=$(mktemp -d /tmp/jj-guest-6.2.XXXXXXXX)
+base=/tmp/jj-phase4.s5JLCqEh/a.ext4
+kernel=/tmp/jj-phase4.s5JLCqEh/vmlinux-6.18.65
+scripts/build-guest-image.sh "$base" "$build_dir/image" &&
+scripts/smoke-guest-agent.sh "$base" "$kernel" "$build_dir/image" exec
+```
+
+O último comando pede `sudo` para uma unidade transitória delegada.
+Exija `PASS: TestRealGuestExec` e status zero da unidade. O teste
+comprova boot, handshake, UID/GID, capabilities, membership e limites
+no guest, argumentos e ambiente, stdout, stderr, exit code, timeout,
+cancelamento e parada de descendentes em sessão própria. Uma nova
+execução é admitida após cada cenário e exige que a folha anterior
+tenha sido removida. A parada final verifica reap e remoção de
+workspaces, sockets e cgroups do host. Um novo boot com o mesmo ID e
+uma única vaga confirma devolução da reserva. O teste verifica também
+o hash da imagem base.
+
+No primeiro smoke da Fase 6.2 em hardware real, a unidade
+`ju-jail-guest-KMg5LWUl.service` confirmou a API do VMM em 28,914826 ms,
+userspace em 2,820427113 s após `InstanceStart` e handshake via vsock em
+2,912659 ms. O teste confirmou também os quatro limites de cgroup do
+host. A execução de `/bin/echo` falhou no startup com
+`ErrCommandStart`. O teste falhou em 5,90 s e a unidade terminou com
+status 1. A verificação posterior confirmou a remoção do cgroup da
+unidade, do workspace e do diretório temporário do smoke.
+
+O agente passou a devolver causas de startup de um conjunto fechado de
+erros do Linux, preservando `errors.Is(err, ErrCommandStart)`. A resposta
+carrega apenas a categoria do erro. A unidade
+`ju-jail-guest-E5I9KuiJ.service` confirmou `EPERM` no lançamento e
+terminou com status 1. Boot e handshake passaram novamente.
+
+Um ensaio em QEMU/KVM com o mesmo kernel 6.18.65+, ext4 de referência e
+systemd 255.4 reproduziu a falha. O agente tinha `CAP_SETGID` efetiva,
+`clone3` entrou na folha e `setuid(61000)` devolveu `EPERM`. O systemd 255
+retirava `CAP_SETUID` ao preparar o sandbox seccomp de uma unidade com
+`User=root` explícito. A unidade corrigida usa a identidade root padrão
+de um serviço de sistema, com `CapabilityBoundingSet` e seccomp
+preservados. O ensaio após a correção confirmou stdout, stderr, exit
+code, timeout, UID/GID, ausência de capabilities no workload, parada
+do descendente em sessão própria e remoção da folha após cada comando.
+[Ponto em que systemd v255 remove CAP_SETUID](https://github.com/systemd/systemd/blob/v255/src/core/exec-invoke.c#L4919-L4928).
+
+Um segundo ensaio usou a imagem final sem modificar a unidade e
+conectou pelo AF_VSOCK do QEMU/KVM. Passaram handshake, `echo`, stdout
+e stderr separados, exit code 19, timeout, limite de saída, cancelamento
+por desconexão e reutilização da folha cgroup.
+
+### Resultado do smoke privilegiado da Fase 6.2
+
+Em 11 de dezembro de 2026, o smoke com a imagem corrigida passou em
+hardware real pelo caminho Firecracker/jailer. `TestRealGuestExec`
+passou em 13,45 s. A unidade `ju-jail-guest-EUIsicxL.service` terminou
+com `0/SUCCESS` em 13,478 s, com 5,331 s de CPU, pico de memória de
+1,1 G e swap zero.
+
+| Medição | Tempo observado |
+| --- | ---: |
+| Handshake inicial | 1,753928 ms |
+| Execução de `echo` com cleanup no guest | 13,695333 ms |
+| Timeout com cleanup no guest | 3,00150868 s |
+| Cancelamento observado pelo consumidor | 4,001368732 s |
+| Shutdown da sandbox com reap | 379,617631 ms |
+| Handshake após reutilizar o ID | 924,568 µs |
+
+O teste confirmou stdout e stderr separados, exit code, identidade
+do workload, timeout, cancelamento e encerramento de descendentes em
+sessão própria. A criação de novas folhas após saída normal, timeout e
+desconexão confirmou a remoção dos cgroups anteriores. O reap, a remoção
+dos sockets, do workspace e do cgroup do host e o novo boot com o mesmo
+ID em um Manager com uma só vaga confirmaram a devolução da reserva.
+
+Após o smoke, a verificação no host confirmou a remoção do cgroup da
+unidade, de `/var/lib/jj-boot-4203902930` e do diretório temporário do
+teste. Os checksums do binário, da imagem derivada e do manifesto
+continuaram válidos. O SHA-256 do ext4 base continuou igual ao
+manifesto aprovado.
 
 ## Construção da imagem e smoke da Fase 6.1
 
@@ -199,8 +334,8 @@ ext4 base aprovado, compila o agente Linux amd64 com Go 1.27.5 sem CGO,
 e injeta binário, unidade systemd e link de habilitação numa cópia
 privada via debugfs. Usa timestamps fixos, verifica bytes, modos,
 ownership e link, executa e2fsck e confere novamente o hash da base.
-A unidade usa identidade dinâmica sem capabilities, filesystem
-protegido e famílias de socket limitadas a AF_VSOCK e AF_UNIX. Use
+Na Fase 6.1, a unidade usava identidade dinâmica sem capabilities,
+filesystem protegido e famílias de socket AF_VSOCK e AF_UNIX. Use
 e2fsprogs 1.47.4, GNU coreutils, jq e o cache de módulos do Go. A
 receita gera o manifesto e SHA-256 locais; as limitações de assinatura
 e procedência do manifesto base continuam aplicáveis.
@@ -224,9 +359,7 @@ resultantes ficam no diretório de trabalho indicado.
 
 ```bash
 cd /home/jurusysadmin/projetos/ju-jail/runner
-export PATH=/tmp/jj-go-patch.qJExo046/go/bin:$PATH
-unset GOROOT
-export GOTOOLCHAIN=local
+eval "$(mise env -s bash)"
 build_dir=$(mktemp -d /tmp/jj-guest-6.1.XXXXXXXX)
 base=/tmp/jj-phase4.s5JLCqEh/a.ext4
 kernel=/tmp/jj-phase4.s5JLCqEh/vmlinux-6.18.65
@@ -258,7 +391,7 @@ x86_64 com Go 1.27.5, Firecracker e jailer oficiais v1.17.0 e UID/GID
 
 O smoke confirmou rollback após timeout de readiness num guest sem
 agente, handshakes independentes em dois sockets Unix privados,
-associação e os quatro limites de cgroup v2, reap, cleanup e reuse
+associação e os quatro limites de cgroup v2, reap, cleanup e reutilização
 do ID após liberação. A verificação posterior no host confirmou a
 remoção da unidade, do cgroup, do workspace e do diretório temporário
 do teste, sem processo Firecracker ou jailer residual. Os hashes do
@@ -279,7 +412,11 @@ a análise encontrou foi uma conexão tardia potencial, sem demonstração
 de entrega de uma requisição ou mutação na instância sucessora.
 O risco nesta condição é uma conexão transitória no listener novo.
 O dial do novo canal vsock deve ser síncrono e manter o ownership da
-instância até terminar o I/O e fechar o socket. A revisão permanece
-registrada e o transporte HTTP existente segue sem alteração.
+instância até terminar o I/O e fechar o socket. Esse era o comportamento
+observado na Fase 6.2. A correção posterior está documentada na
+[Fase 7.2](guest-networking.md#socket-físico-por-geração).
 [Cliente HTTP](../internal/firecracker/client.go#L37).
 [Transporte Go 1.27.5](https://github.com/golang/go/blob/go1.27.5/src/net/http/transport.go#L1587).
+
+A análise de identidade por geração da Fase 7.1 está registrada em
+[Guest Filesystem Operations](guest-filesystem.md#socket-http-do-firecracker).

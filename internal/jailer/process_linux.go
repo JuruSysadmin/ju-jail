@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"runner/internal/firecracker"
+	"runner/internal/guestnet"
 )
 
 // Start delivers ownership after readiness. On failure it rolls back. A non-nil
@@ -22,12 +23,16 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	c, err := c.withSocketGeneration()
+	if err != nil {
+		return nil, fmt.Errorf("allocate socket generation: %w", err)
+	}
 	client, err := firecracker.NewClient(c.SocketPath(), c.StartupTimeout, min(c.StartupTimeout, 250*time.Millisecond))
 	if err != nil {
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
-	p, group, err := prepareProcess(ctx, c)
+	p, group, err := prepareProcess(ctx, &c)
 	if err != nil {
 		if p == nil {
 			return nil, err
@@ -67,12 +72,13 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 	return p, nil
 }
 
-func prepareProcess(ctx context.Context, c Config) (*Process, *cgroup, error) {
-	w, err := reserve(c)
+func prepareProcess(ctx context.Context, c *Config) (*Process, *cgroup, error) {
+	w, err := reserve(*c)
 	if w.base == nil {
 		return nil, nil, fmt.Errorf("reserve workspace: %w", err)
 	}
 	p := &Process{
+		apiSocket: c.SocketPath(), guestSocket: c.guestSocketPath(),
 		timeout:   c.ShutdownTimeout,
 		done:      make(chan struct{}),
 		exit:      Exit{Code: -1},
@@ -92,10 +98,33 @@ func prepareProcess(ctx context.Context, c Config) (*Process, *cgroup, error) {
 			return p, nil, fmt.Errorf("prepare resource limits: %w", err)
 		}
 	}
-	if err := prepareGuest(ctx, c, w); err != nil {
+	if err := prepareGuest(ctx, *c, w); err != nil {
 		return p, nil, fmt.Errorf("prepare jailed files: %w", err)
 	}
+	if c.Network != nil {
+		if err := prepareNetwork(ctx, c, p); err != nil {
+			return p, group, err
+		}
+	}
 	return p, group, nil
+}
+
+func prepareNetwork(ctx context.Context, c *Config, p *Process) error {
+	network, err := guestnet.Prepare(ctx, *c.Network, c.UID, c.GID)
+	if network != nil {
+		previous := p.release
+		p.release = func() error {
+			if err := network.Release(); err != nil {
+				return err
+			}
+			return previous()
+		}
+		c.netNSPath = network.NamespacePath()
+	}
+	if err != nil {
+		return fmt.Errorf("prepare guest network: %w", err)
+	}
+	return nil
 }
 
 func prepareGuest(ctx context.Context, c Config, w workspace) error {

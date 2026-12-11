@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
@@ -40,6 +41,9 @@ func TestRealJailer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if err := os.Remove(filepath.Join(base, socketGenerationFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
 		if err := os.Remove(base); err != nil {
 			t.Error(err)
 		}
@@ -61,7 +65,7 @@ func TestRealJailer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := firecracker.NewClient(c.SocketPath(), time.Second, time.Second)
+	client, err := firecracker.NewClient(p.SocketPath(), time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

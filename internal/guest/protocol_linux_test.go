@@ -27,10 +27,10 @@ func (r byteReader) Read(p []byte) (int, error) { return r.Reader.Read(p[:1]) }
 func TestPartialHandshakeFrames(t *testing.T) {
 	var wire bytes.Buffer
 	want := message{Type: hello, Version: Version}
-	if err := writeMessage(byteWriter{&wire}, want); err != nil {
+	if err := writeMessage(byteWriter{&wire}, want, maxFrame); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := readMessage(byteReader{&wire}); err != nil || got != want {
+	if got, err := readMessage(byteReader{&wire}, maxFrame); err != nil || got != want {
 		t.Fatalf("frame = %+v, %v", got, err)
 	}
 }
@@ -54,7 +54,7 @@ func TestInvalidHandshakeFrames(t *testing.T) {
 			var frame [4]byte
 			binary.BigEndian.PutUint32(frame[:], tc.size)
 			input := append(frame[:], tc.body...)
-			if _, err := readMessage(bytes.NewReader(input)); !errors.Is(err, tc.want) {
+			if _, err := readMessage(bytes.NewReader(input), maxFrame); !errors.Is(err, tc.want) {
 				t.Fatalf("expected %v, got %v", tc.want, err)
 			}
 		})
@@ -79,7 +79,7 @@ func TestTransportAndVersionHandshake(t *testing.T) {
 			var stream bytes.Buffer
 			stream.WriteString(tc.ack)
 			if tc.reply.Type != "" {
-				if err := writeMessage(&stream, tc.reply); err != nil {
+				if err := writeMessage(&stream, tc.reply, maxFrame); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -104,7 +104,7 @@ func assertHandshakeRequest(t *testing.T, written io.Reader, sentHello bool) {
 		t.Fatalf("request = %q, %v", request, err)
 	}
 	if sentHello {
-		got, err := readMessage(reader)
+		got, err := readMessage(reader, maxFrame)
 		if err != nil || got != (message{Type: hello, Version: Version}) {
 			t.Fatalf("hello = %+v, %v", got, err)
 		}
@@ -113,24 +113,28 @@ func assertHandshakeRequest(t *testing.T, written io.Reader, sentHello bool) {
 
 func TestAgentVersionResponse(t *testing.T) {
 	for _, version := range []uint16{Version, Version + 1} {
-		var input, output bytes.Buffer
-		if err := writeMessage(&input, message{Type: hello, Version: version}); err != nil {
+		var input bytes.Buffer
+		if err := writeMessage(&input, message{Type: hello, Version: version}, maxFrame); err != nil {
 			t.Fatal(err)
 		}
-		rw := struct {
-			io.Reader
-			io.Writer
-		}{&input, &output}
-		if err := serverHandshake(rw); err != nil {
+		conn, peer := net.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			done <- exchange(t.Context(), conn, func() error { return serveOperation(t.Context(), conn, nil, nil) })
+		}()
+		if _, err := io.Copy(peer, &input); err != nil {
 			t.Fatal(err)
 		}
 		want := helloAck
 		if version != Version {
 			want = incompatible
 		}
-		reply, err := readMessage(&output)
+		reply, err := readMessage(peer, maxFrame)
 		if err != nil || reply != (message{Type: want, Version: Version}) {
 			t.Fatalf("reply = %+v, %v", reply, err)
+		}
+		if err := errors.Join(peer.Close(), <-done); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -149,7 +153,7 @@ func TestExchangeCancellationClosesActiveConnection(t *testing.T) {
 	go func() {
 		result <- exchange(ctx, conn, func() error {
 			close(entered)
-			_, err := readMessage(conn)
+			_, err := readMessage(conn, maxFrame)
 			return err
 		})
 	}()
@@ -206,7 +210,7 @@ func verifyServerShutdown(t *testing.T, active bool) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- serve(ctx, l, slog.New(slog.DiscardHandler)) }()
+	go func() { result <- serve(ctx, l, slog.New(slog.DiscardHandler), nil, nil) }()
 	<-l.calls
 	if active {
 		conn, peer := net.Pipe()

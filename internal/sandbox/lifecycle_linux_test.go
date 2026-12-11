@@ -51,8 +51,15 @@ func (a *scriptedAPI) ConfigureDrive(_ context.Context, d firecracker.Drive) err
 	return a.visit("disk")
 }
 
+func (a *scriptedAPI) ConfigureNetwork(_ context.Context, n firecracker.NetworkInterface) error {
+	if n.ID != "eth0" || n.HostDev == "" || n.GuestMAC == "" {
+		return fmt.Errorf("network: %+v", n)
+	}
+	return a.visit("network")
+}
+
 func (a *scriptedAPI) ConfigureVsock(_ context.Context, cfg firecracker.VsockConfig) error {
-	if cfg.GuestCID != 3 || cfg.UDSPath != "/vs.sock" {
+	if cfg.GuestCID != 3 || cfg.UDSPath != "/v0000001" {
 		return fmt.Errorf("vsock: %+v", cfg)
 	}
 	return a.visit("vsock")
@@ -68,7 +75,7 @@ func TestProvisionOrderAndNoMutationReplay(t *testing.T) {
 		t.Run(failAt, func(t *testing.T) {
 			api := &scriptedAPI{failAt: failAt}
 			spec := Spec{ID: "guest", Profile: Profile{cpus: 1, memory: 256}}
-			_, err := provision(t.Context(), api, spec, &console{}, &Evidence{})
+			_, err := provision(t.Context(), api, spec, "v0000001", &console{}, &Evidence{})
 			index := slices.Index(order, failAt)
 			if index < 0 {
 				if err != nil || !slices.Equal(api.calls, order) {
@@ -87,11 +94,11 @@ func TestProvisionConfiguresVsockBeforeStart(t *testing.T) {
 	order := []string{"machine", "kernel", "disk", "vsock", "start", "describe"}
 	spec := Spec{ID: "guest", Profile: Profile{cpus: 1, memory: 256, agent: true}}
 	api := &scriptedAPI{}
-	if _, err := provision(t.Context(), api, spec, &console{}, &Evidence{}); err != nil || !slices.Equal(api.calls, order) {
+	if _, err := provision(t.Context(), api, spec, "v0000001", &console{}, &Evidence{}); err != nil || !slices.Equal(api.calls, order) {
 		t.Fatalf("vsock order: %v, %v", api.calls, err)
 	}
 	api = &scriptedAPI{failAt: "vsock"}
-	if _, err := provision(t.Context(), api, spec, &console{}, &Evidence{}); !errors.Is(err, firecracker.ErrOutcomeUnknown) || !slices.Equal(api.calls, order[:4]) {
+	if _, err := provision(t.Context(), api, spec, "v0000001", &console{}, &Evidence{}); !errors.Is(err, firecracker.ErrOutcomeUnknown) || !slices.Equal(api.calls, order[:4]) {
 		t.Fatalf("uncertain vsock mutation allowed boot or replay: %v, %v", api.calls, err)
 	}
 }

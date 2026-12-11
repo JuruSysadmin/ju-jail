@@ -25,7 +25,10 @@ func (c Config) args() []string {
 		parent := strings.TrimPrefix(c.Resources.root, unifiedMount+"/")
 		args = append(args, "--parent-cgroup", filepath.Join(parent, c.ID))
 	}
-	return append(args, "--", "--api-sock", "/api.sock")
+	if c.netNSPath != "" {
+		args = append(args, "--netns", c.netNSPath)
+	}
+	return append(args, "--", "--api-sock", "/"+c.apiSocketName())
 }
 
 func (c Config) validate() error {
