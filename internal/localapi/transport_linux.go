@@ -3,6 +3,7 @@ package localapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,18 +18,44 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"runner/internal/access"
 )
 
 const maxConnections = 32
 
-// ServeFrontend runs the unprivileged HTTP service on a literal loopback address.
-func ServeFrontend(ctx context.Context, address, socket string, logger *slog.Logger) error {
+// FrontendAuth configures Access and TLS for the unprivileged HTTPS service.
+type FrontendAuth struct {
+	Mode       string
+	TeamDomain string
+	Audience   string
+	TLSCert    string
+	TLSKey     string
+}
+
+// ServeFrontend runs the unprivileged HTTPS service on a literal loopback address.
+func ServeFrontend(ctx context.Context, address, socket string, auth FrontendAuth, logger *slog.Logger) error {
+	if auth.Mode != access.ModeCloudflare {
+		return errors.New("HTTPS API requires cloudflare-access authentication")
+	}
+	cert, err := tls.LoadX509KeyPair(auth.TLSCert, auth.TLSKey)
+	if err != nil {
+		return fmt.Errorf("load HTTPS origin certificate and key: %w", err)
+	}
+	verifierCtx, stopVerifier := context.WithCancel(ctx)
+	defer stopVerifier()
+	verifier, err := access.NewVerifier(verifierCtx, auth.TeamDomain, auth.Audience, nil, logger)
+	if err != nil {
+		return err
+	}
 	listener, err := listenFrontend(ctx, address, socket)
 	if err != nil {
 		return err
 	}
-	handler := frontendHandler(listener.Addr().String(), socket)
-	return serveHTTP(ctx, listener, handler, func() {}, logger)
+	handler := frontendHandlerWithAuth(listener.Addr().String(), socket, auth.Mode, verifier, logger)
+	return serveHTTP(ctx, listener, handler, func() {}, logger, &tls.Config{
+		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+	})
 }
 
 func listenFrontend(ctx context.Context, address, socket string) (net.Listener, error) {
@@ -72,8 +99,8 @@ func checkUnprivileged() error {
 	return nil
 }
 
-func frontendHandler(host, socket string) http.HandlerFunc {
-	return frontendProxy(host, newPeerTransport(socket, 0))
+func frontendHandlerWithAuth(host, socket, mode string, verifier *access.Verifier, logger *slog.Logger) http.HandlerFunc {
+	return frontendProxyWithAuth(host, newPeerTransport(socket, 0), mode, verifier, logger)
 }
 
 func newPeerTransport(socket string, uid uint32) *http.Transport {
@@ -90,7 +117,9 @@ func newPeerTransport(socket string, uid uint32) *http.Transport {
 	}
 }
 
-func frontendProxy(host string, transport *http.Transport) http.HandlerFunc {
+type identityContextKey struct{}
+
+func frontendProxyWithAuth(host string, transport *http.Transport, mode string, verifier *access.Verifier, logger *slog.Logger) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(req *httputil.ProxyRequest) {
@@ -100,6 +129,14 @@ func frontendProxy(host string, transport *http.Transport) http.HandlerFunc {
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			req.Out.Header.Del("Authorization")
 			req.Out.Header.Del("Cookie")
+			req.Out.Header.Del("Cf-Access-Jwt-Assertion")
+			req.Out.Header.Del("CF-Access-Client-Id")
+			req.Out.Header.Del("CF-Access-Client-Secret")
+			req.Out.Header.Set("X-Ju-Jail-Auth-Mode", mode)
+			req.Out.Header.Del("X-Ju-Jail-Service-Identity")
+			if identity, ok := req.In.Context().Value(identityContextKey{}).(string); ok && identity != "" {
+				req.Out.Header.Set("X-Ju-Jail-Service-Identity", identity)
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			w.Header().Set("X-Request-ID", strings.ToLower(rand.Text()))
@@ -111,9 +148,7 @@ func frontendProxy(host string, transport *http.Transport) http.HandlerFunc {
 		},
 	}
 	return ingress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != host || r.URL.IsAbs() || r.Method == http.MethodConnect ||
-			r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" ||
-			r.Header.Get("Upgrade") != "" {
+		if !validFrontendRequest(r, host) {
 			writeError(w, errInput)
 			return
 		}
@@ -125,9 +160,58 @@ func frontendProxy(host string, transport *http.Transport) http.HandlerFunc {
 			writeError(w, errMissing)
 			return
 		}
+		identity, status := authenticateFrontend(r, mode, verifier)
+		if status == http.StatusUnauthorized {
+			rejectFrontendAssertion(w, r, logger)
+			return
+		}
+		if status != 0 {
+			writeError(w, errUnavailable)
+			return
+		}
+		if identity != "" {
+			r = r.WithContext(context.WithValue(r.Context(), identityContextKey{}, identity))
+		}
 		w.Header().Del("X-Request-ID")
 		proxy.ServeHTTP(w, r)
 	}))
+}
+
+func rejectFrontendAssertion(w http.ResponseWriter, r *http.Request, logger *slog.Logger) {
+	if logger != nil {
+		logger.WarnContext(r.Context(), "cloudflare Access assertion rejected",
+			"request_id", w.Header().Get("X-Request-ID"),
+			"operation", operationName(r),
+			"sandbox_id", sandboxIDFromPath(r.URL.Path),
+			"result", http.StatusUnauthorized,
+			"authorization", "denied",
+		)
+	}
+	writeProblem(w, fault{http.StatusUnauthorized, "unauthorized"})
+}
+
+func validFrontendRequest(r *http.Request, host string) bool {
+	return r.Host == host && !r.URL.IsAbs() && r.Method != http.MethodConnect &&
+		r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "" &&
+		r.Header.Get("Upgrade") == ""
+}
+
+func authenticateFrontend(r *http.Request, mode string, verifier *access.Verifier) (string, int) {
+	if mode == access.ModeLocal {
+		return "", 0
+	}
+	if mode != access.ModeCloudflare || verifier == nil {
+		return "", http.StatusServiceUnavailable
+	}
+	assertions := r.Header.Values("Cf-Access-Jwt-Assertion")
+	if len(assertions) != 1 {
+		return "", http.StatusUnauthorized
+	}
+	identity, err := verifier.Verify(assertions[0])
+	if err != nil {
+		return "", http.StatusUnauthorized
+	}
+	return identity, 0
 }
 
 func dialUnixPeer(ctx context.Context, path string, uid uint32) (*net.UnixConn, error) {
@@ -289,7 +373,7 @@ func (d *requestDrain) stop() {
 	d.mu.Unlock()
 }
 
-func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler, stop func(), logger *slog.Logger) error {
+func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler, stop func(), logger *slog.Logger, tlsConfig *tls.Config) error {
 	l := &limitedListener{Listener: listener, slots: make(chan struct{}, maxConnections), closed: make(chan struct{})}
 	base, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
@@ -299,9 +383,16 @@ func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 130 * time.Second, WriteTimeout: 135 * time.Second,
 		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10,
+		TLSConfig: tlsConfig,
 	}
 	done := make(chan error, 1)
-	go func() { done <- srv.Serve(l) }()
+	go func() {
+		if tlsConfig != nil {
+			done <- srv.ServeTLS(l, "", "")
+			return
+		}
+		done <- srv.Serve(l)
+	}()
 	var err error
 	select {
 	case err = <-done:
