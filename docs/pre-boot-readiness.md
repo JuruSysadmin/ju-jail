@@ -34,7 +34,7 @@ todo handle não nil antes de Fatal, usa contexto de cleanup independente do
 cancelamento do teste e exige Exited, ResourcesReleased e handle reapado, além
 da ausência do workspace e remoção da base. A execução privilegiada posterior passou com os binários oficiais.
 
-## Validação executada
+## Validação histórica da Fase 3.2
 
 O `/usr/bin/go` com GOTOOLCHAIN=local é 1.27.3 e falha diante do go.mod 1.27.4.
 Uma instalação 1.27.4 já existente foi selecionada apenas no PATH do comando.
@@ -91,7 +91,7 @@ cd /home/jurusysadmin/projetos/ju-jail/runner
   set -eu
   : "${JU_JAIL_SMOKE_UID:?defina o UID dedicado}"
   : "${JU_JAIL_SMOKE_GID:?defina o GID dedicado}"
-  export PATH=/home/jurusysadmin/.local/share/mise/installs/go/1.27.4/bin:$PATH
+  eval "$(mise env -s bash)"
   export GOTOOLCHAIN=local
   export GOPROXY=file:///home/jurusysadmin/go/pkg/mod/cache/download
   /usr/bin/jailer --version

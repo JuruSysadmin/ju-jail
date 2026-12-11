@@ -51,12 +51,18 @@ Go 1.27.5 e confirme `go version` e `go env GOROOT` antes da execução.
 
 ## Instalação das ferramentas
 
-Instale Go 1.27.5 para sua plataforma e coloque o diretório `bin` dessa
-instalação no PATH. Com o Go correto selecionado, execute na raiz canônica:
+Na raiz canônica, `mise.toml` fixa Go 1.27.5 e dá prioridade ao toolchain
+do projeto no PATH. Em terminais com o mise ativado, a seleção acontece
+ao entrar no diretório. Em shells sem ativação, use `mise exec -- make check`.
+Com instalação manual, selecione o diretório `bin` do Go 1.27.5 e remova
+um `GOROOT` herdado de outra instalação.
 
 ```bash
+mise install go@1.27.5
 export GOTOOLCHAIN=local
 go version
+go tool compile -V
+go env GOROOT GOTOOLDIR
 go mod download
 go mod verify
 go mod download -modfile=tools/go.mod
@@ -73,6 +79,11 @@ O fluxo de instalação do golangci-lint reproduz o comando do CI. Os
 comandos `go tool -modfile=tools/go.mod` resolvem as versões das ferramentas
 no módulo separado. O Makefile define `GOTOOLCHAIN=local`, portanto o Go
 selecionado precisa satisfazer a versão do módulo.
+
+Quando o executável e o compilador reportarem versões diferentes,
+confira `type -a go`, `go env GOROOT GOTOOLDIR` e `mise ls --current go`.
+Um `GOROOT` herdado direciona o executável à biblioteca padrão e ao
+compilador daquela instalação. Corrija a seleção antes de avaliar o cache.
 
 Downloads de módulos e do anti-slop precisam de acesso ao proxy Go e à
 verificação de checksums, ou de um cache íntegro previamente preenchido.
