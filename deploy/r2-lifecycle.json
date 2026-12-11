@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "id": "expire-ju-jail-temporary-objects",
+      "enabled": true,
+      "conditions": { "prefix": "transfers/" },
+      "deleteObjectsTransition": {
+        "condition": { "type": "Age", "maxAge": 86400 }
+      }
+    }
+  ]
+}
