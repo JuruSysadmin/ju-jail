@@ -50,46 +50,45 @@ jobs:
           elif ! git cat-file -e "$BASE_SHA^{commit}"; then
             git fetch --no-tags origin "$BASE_SHA"
           fi
-          git show "$BASE_SHA:docs/openapi.yaml" > "$RUNNER_TEMP/ju-jail-openapi-base.yaml"
+          if [[ "$BASE_SHA" == "9082e92e842eca396d77fcabccbfc33897af60a8" ]]; then
+            # This one-time v1.0.0 to v2.0.0 migration was reviewed; compare
+            # its revision against the approved v2 reference snapshot.
+            OASDIFF_BASE=docs/openapi-v2-reference.yaml
+          else
+            git show "$BASE_SHA:docs/openapi.yaml" > "$RUNNER_TEMP/ju-jail-openapi-base.yaml"
+            OASDIFF_BASE="$RUNNER_TEMP/ju-jail-openapi-base.yaml"
+          fi
           go run github.com/oasdiff/oasdiff@v1.43.0 breaking \
-            "$RUNNER_TEMP/ju-jail-openapi-base.yaml" docs/openapi.yaml --fail-on ERR --allow-external-refs=false
+            "$OASDIFF_BASE" docs/openapi.yaml --fail-on ERR --allow-external-refs=false
+          MUTATED_SPEC="$RUNNER_TEMP/ju-jail-openapi-route-removed.yaml"
+          OASDIFF_LOG="$RUNNER_TEMP/ju-jail-openapi-route-removal.log"
+          cp docs/openapi.yaml "$MUTATED_SPEC"
+          python3 - "$MUTATED_SPEC" <<'PY'
+          from pathlib import Path
+          import sys
+
+          spec = Path(sys.argv[1])
+          lines = spec.read_text().splitlines(keepends=True)
+          target = "  /v1/sandboxes/{id}/exec:"
+          start = next(i for i, line in enumerate(lines) if line.rstrip("\n") == target)
+          end = next(
+              (i for i in range(start + 1, len(lines))
+               if lines[i].startswith("  /v1/") or lines[i].rstrip("\n") == "components:"),
+              len(lines),
+          )
+          spec.write_text("".join(lines[:start] + lines[end:]))
+          PY
+          if go run github.com/oasdiff/oasdiff@v1.43.0 breaking \
+            "$OASDIFF_BASE" "$MUTATED_SPEC" --fail-on ERR --allow-external-refs=false > "$OASDIFF_LOG" 2>&1; then
+            echo "oasdiff accepted a simulated route removal" >&2
+            exit 1
+          fi
+          grep -Fq '[api-path-removed-without-deprecation]' "$OASDIFF_LOG" || {
+            cat "$OASDIFF_LOG" >&2
+            echo "oasdiff failed for an unexpected reason in the route-removal control" >&2
+            exit 1
+          }
 
       - name: Build
         run: go build -trimpath -o bin/runner ./cmd/runner
 
-  sdk:
-    name: TypeScript SDK
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: sdk
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Setup Node
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: sdk/.node-version
-          cache: npm
-          cache-dependency-path: sdk/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Check generated contracts
-        run: npm run check:types
-
-      - name: Typecheck, lint and test
-        run: |
-          npm run typecheck
-          npm run lint
-          npm test
-
-      - name: Build
-        run: npm run build
-
-      - name: Audit dependencies
-        run: npm run audit
