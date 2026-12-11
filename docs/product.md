@@ -22,9 +22,9 @@ As entregas e pendências de revisão são descritas no [roadmap](roadmap.md).
 | Componente | Responsabilidades |
 | --- | --- |
 | Ju-Jail Runtime, Go | Ciclo de vida de sandboxes e microVMs, provisionamento, integração Firecracker/jailer, supervisão, ownership, admission e limites de CPU/memória, comunicação com guest, execução, arquivos, isolamento de rede, cancelamento, timeouts, rollback, cleanup e diagnóstico operacional |
-| Sandbox HTTP API, futura | Contratos versionados, operações orientadas a sandbox, autenticação, autorização por ownership, validação de requests, limites de entrada/saída e prazos de operação |
-| TypeScript SDK, futuro | Interface de alto nível, tipos, serialização, desserialização, autenticação, cancelamento, erros, handles de sandboxes e streaming quando necessário |
-| Guest Agent, futuro | Handshake de readiness, execução com argumentos, diretório e ambiente, saída/exit code, cancelamento e arquivos dentro do guest |
+| Sandbox HTTP API | Contratos versionados, operações orientadas a sandbox, Cloudflare Access, autorização por principal/ownership, validação de requests, limites de entrada/saída e prazos de operação |
+| TypeScript SDK | Interface de alto nível, tipos, serialização, autenticação server-side, cancelamento, erros, handles de sandboxes e streaming |
+| Guest Agent | Handshake de readiness, execução com argumentos, diretório e ambiente, saída/exit code, cancelamento e arquivos dentro do guest |
 | Aplicação Next.js externa | LLMs, prompts, agentes, orquestração, tool calling, memória dos agentes, workflows, UI, scheduling da aplicação e lógica de negócio |
 
 O Runtime permanece independente dos frameworks de IA. O SDK traduz os
@@ -37,13 +37,16 @@ ficam sob responsabilidade dos módulos internos.
 ## Experiência do SDK
 
 Vercel Sandbox e E2B permanecem as [referências de experiência do
-desenvolvedor](sdk-developer-experience.md). O pacote `@ju-jail/sdk`
-v0.1.0 está implementado e aprovado na [Fase 9](phase-9-sdk.md). A API
-local opera sem autenticação; use o SDK apenas no código servidor de um
-consumidor confiável no mesmo host. O pacote permanece `private`.
+desenvolvedor](sdk-developer-experience.md). O pacote `@ju-jail2/sdk`
+v0.2.0 está implementado; a [Fase 9](phase-9-sdk.md) registra a versão
+inicial `0.1.0`. O modo
+local opera sem autenticação e exige seleção explícita para desenvolvimento
+confiável. O acesso remoto usa Cloudflare Access, validação JWT, scopes e
+ownership. Use o SDK apenas em código servidor. O pacote é publicado como
+`@ju-jail2/sdk` no registry npm.
 
 ```typescript
-import { Sandbox } from "@ju-jail/sdk";
+import { Sandbox } from "@ju-jail2/sdk";
 
 const sandbox = await Sandbox.create({
   baseUrl: "http://127.0.0.1:8080",
@@ -67,7 +70,7 @@ A superfície cobre criar, inspecionar e fechar sandboxes, executar
 comandos, ler/escrever arquivos pequenos e transferir streams com
 confirmação de trailer. Comandos em segundo plano, portas, pause/resume
 e snapshots ficam para fases futuras. Detalhes e instalação em outro
-projeto: [sdk/README.md](../sdk/README.md).
+projeto: [ju-jail-sdk](https://github.com/JuruSysadmin/ju-jail-sdk).
 
 ## Fronteiras do produto
 
