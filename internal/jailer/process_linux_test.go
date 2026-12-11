@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func helper(args []string) int {
 		return 80
 	}
 	id := args[1]
-	if !slices.Equal(args, []string{"--id", id, "--exec-file", args[3], "--uid", "65534", "--gid", "65534", "--chroot-base-dir", args[9], "--cgroup-version", "2", "--", "--api-sock", "/api.sock"}) {
+	if !slices.Equal(args, []string{"--id", id, "--exec-file", args[3], "--uid", "65534", "--gid", "65534", "--chroot-base-dir", args[9], "--cgroup-version", "2", "--", "--api-sock", args[14]}) || !strings.HasPrefix(args[14], "/") || len(args[14]) != 9 {
 		return 81
 	}
 	if id == "early" {
@@ -64,11 +65,11 @@ func helper(args []string) int {
 		<-term
 		return 0
 	}
-	return helperAPI(id, root, term)
+	return helperAPI(id, root, args[14][1:], term)
 }
 
-func helperAPI(id, root string, term <-chan os.Signal) int {
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(root, "api.sock"), Net: "unix"})
+func helperAPI(id, root, socket string, term <-chan os.Signal) int {
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(root, socket), Net: "unix"})
 	if err != nil {
 		return 85
 	}

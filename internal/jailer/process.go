@@ -10,17 +10,23 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"runner/internal/guestnet"
 )
 
 type Config struct {
-	ID              string
-	JailerPath      string
-	FirecrackerPath string
-	BaseDir         string
-	UID             uint32
-	GID             uint32
-	StartupTimeout  time.Duration
-	ShutdownTimeout time.Duration
+	ID               string
+	JailerPath       string
+	FirecrackerPath  string
+	BaseDir          string
+	UID              uint32
+	GID              uint32
+	StartupTimeout   time.Duration
+	ShutdownTimeout  time.Duration
+	socketGeneration string
+	netNSPath        string
+	// Network is an admitted guest network lease. Nil leaves the VMM offline.
+	Network *guestnet.Lease
 	// Resources is required for guest boots. The zero policy is used by
 	// the low-level, API-only jailer smoke.
 	Resources ResourcePolicy
@@ -51,7 +57,18 @@ func (c Config) guestRoot() string {
 
 // SocketPath returns the host endpoint of a successfully started jailer.
 func (c Config) SocketPath() string {
-	return filepath.Join(c.BaseDir, c.guestRoot(), "api.sock")
+	return filepath.Join(c.BaseDir, c.guestRoot(), c.apiSocketName())
+}
+
+func (c Config) apiSocketName() string {
+	if c.socketGeneration == "" {
+		return "api.sock"
+	}
+	return "a" + c.socketGeneration
+}
+
+func (c Config) guestSocketPath() string {
+	return filepath.Join(c.BaseDir, c.guestRoot(), "v"+c.socketGeneration)
 }
 
 var (
@@ -77,22 +94,29 @@ type Exit struct {
 // The supervisor retains workspace and cgroup ownership until cleanup succeeds.
 // Call Stop again to retry pending cleanup, including after an error from Start.
 type Process struct {
-	child       *os.Process
-	timeout     time.Duration
-	done        chan struct{}
-	mu          sync.Mutex
-	stopping    bool
-	exited      bool
-	forced      bool
-	exit        Exit
-	release     func() error
-	releaseDone chan struct{}
-	releaseErr  error
-	released    bool
-	onRelease   func()
+	apiSocket, guestSocket string
+	child                  *os.Process
+	timeout                time.Duration
+	done                   chan struct{}
+	mu                     sync.Mutex
+	stopping               bool
+	exited                 bool
+	forced                 bool
+	exit                   Exit
+	release                func() error
+	releaseDone            chan struct{}
+	releaseErr             error
+	released               bool
+	onRelease              func()
 	// killProcess permits deterministic failure injection at the OS signal boundary.
 	killProcess func() error
 }
+
+// SocketPath returns this process generation's Firecracker API endpoint.
+func (p *Process) SocketPath() string { return p.apiSocket }
+
+// GuestSocketPath returns the endpoint to configure for this generation's vsock.
+func (p *Process) GuestSocketPath() string { return p.guestSocket }
 
 // Done closes when the process is reaped or fails to start. Resource cleanup
 // may still be pending; inspect Wait or Stop for its outcome.

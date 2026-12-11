@@ -1,19 +1,26 @@
 [Unit]
-Description=Ju-Jail guest readiness agent
+Description=Ju-Jail guest readiness, execution and file agent
 After=local-fs.target
 
 [Service]
 Type=exec
 ExecStart=/usr/local/bin/ju-jail-guest-agent
-DynamicUser=yes
+# Use the default root identity. systemd 255 drops CAP_SETUID when it
+# applies seccomp after an explicit User=, including User=root.
 NoNewPrivileges=yes
-CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+Delegate=pids
+DelegateSubgroup=agent
+KillMode=control-group
+TimeoutStopSec=8s
 ProtectSystem=strict
+TemporaryFileSystem=/run/ju-jail-files:rw,nosuid,nodev,mode=2750,gid=61000,size=96M,nr_inodes=4096
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-RestrictAddressFamilies=AF_VSOCK AF_UNIX
-TasksMax=32
+RestrictAddressFamilies=AF_VSOCK AF_INET
+TasksMax=64
+LimitCORE=0
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=10
 

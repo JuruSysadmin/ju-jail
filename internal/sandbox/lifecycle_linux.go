@@ -12,10 +12,9 @@ import (
 	"time"
 
 	"runner/internal/firecracker"
+	"runner/internal/guestnet"
 	"runner/internal/jailer"
 )
-
-const guestSocketName = "vs.sock"
 
 const bootArgs = "console=ttyS0 8250.nr_uarts=1 reboot=k panic=1 pci=off root=/dev/vda rw systemd.show_status=1 systemd.log_color=0 systemd.unit=multi-user.target"
 
@@ -46,6 +45,7 @@ type bootConfigAPI interface {
 	ConfigureBootSource(context.Context, firecracker.BootSource) error
 	ConfigureDrive(context.Context, firecracker.Drive) error
 	ConfigureVsock(context.Context, firecracker.VsockConfig) error
+	ConfigureNetwork(context.Context, firecracker.NetworkInterface) error
 }
 
 type instanceAPI interface {
@@ -63,6 +63,13 @@ type Sandbox struct {
 	shutdownTimeout   time.Duration
 	guestCanStop      bool
 	holdGuestRequest  func() func()
+	execSocket        string
+	guestFiles        bool
+	guestStreams      bool
+	execDeadline      time.Time
+	execMu            sync.Mutex
+	execClosing       bool
+	execCancel        context.CancelCauseFunc
 	released          <-chan struct{}
 	shutdownRequested bool // guarded by stopGate
 	guestShutdownSent atomic.Bool
@@ -84,7 +91,7 @@ func start(ctx context.Context, spec Spec, policy jailer.ResourcePolicy, release
 	cfg := jailer.Config{
 		ID: spec.ID, BaseDir: spec.BaseDir, FirecrackerPath: spec.Firecracker, JailerPath: spec.Jailer,
 		UID: spec.UID, GID: spec.GID, StartupTimeout: spec.VMMTimeout, ShutdownTimeout: spec.ShutdownTimeout,
-		Console: stream, Resources: policy, OnRelease: released,
+		Console: stream, Resources: policy, OnRelease: released, Network: spec.network,
 		PrepareGuest: func(ctx context.Context, root *os.Root) error {
 			err := spec.prepare(ctx, root)
 			vmmStart = time.Now()
@@ -103,9 +110,9 @@ func start(ctx context.Context, spec Spec, policy jailer.ResourcePolicy, release
 	e := Evidence{VMMStarted: true, VMMReady: time.Since(vmmStart)}
 	startup, cancel := context.WithTimeout(ctx, spec.BootTimeout)
 	defer cancel()
-	s.client, err = firecracker.NewClient(cfg.SocketPath(), spec.BootTimeout, min(spec.BootTimeout, 5*time.Second))
+	s.client, err = firecracker.NewClient(p.SocketPath(), spec.BootTimeout, min(spec.BootTimeout, 5*time.Second))
 	if err == nil {
-		err = s.boot(startup, spec, stream, &e, filepath.Join(filepath.Dir(cfg.SocketPath()), guestSocketName))
+		err = s.boot(startup, spec, stream, &e, p.GuestSocketPath())
 		s.client.CloseIdleConnections()
 	}
 	if err != nil {
@@ -123,7 +130,7 @@ func verifyExecutables(ctx context.Context, spec Spec) error {
 }
 
 func (s *Sandbox) boot(ctx context.Context, spec Spec, stream *console, e *Evidence, socket string) error {
-	since, err := provision(ctx, s.client, spec, stream, e)
+	since, err := provision(ctx, s.client, spec, filepath.Base(socket), stream, e)
 	if err != nil {
 		return err
 	}
@@ -135,13 +142,18 @@ func (s *Sandbox) boot(ctx context.Context, spec Spec, stream *console, e *Evide
 	e.AgentHandshake, err = awaitAgent(ctx, socket, s.process.Done())
 	if err == nil {
 		e.AgentReady = true
+		if spec.Profile.agentExec {
+			s.execSocket = socket
+			s.guestFiles = spec.Profile.agentFiles
+			s.guestStreams = spec.Profile.agentStreams
+		}
 		e.AgentReadyAfterStart = time.Since(since)
 	}
 	return err
 }
 
-func provision(ctx context.Context, api instanceAPI, spec Spec, stream *console, e *Evidence) (time.Time, error) {
-	if err := configureInstance(ctx, api, spec); err != nil {
+func provision(ctx context.Context, api instanceAPI, spec Spec, guestSocket string, stream *console, e *Evidence) (time.Time, error) {
+	if err := configureInstance(ctx, api, spec, guestSocket); err != nil {
 		return time.Time{}, err
 	}
 	since := time.Now()
@@ -160,12 +172,20 @@ func provision(ctx context.Context, api instanceAPI, spec Spec, stream *console,
 	return since, nil
 }
 
-func configureInstance(ctx context.Context, api bootConfigAPI, spec Spec) error {
+func configureInstance(ctx context.Context, api bootConfigAPI, spec Spec, guestSocket string) error {
 	machine := firecracker.MachineConfig{VCPUCount: spec.Profile.cpus, MemSizeMiB: spec.Profile.memory}
 	if err := api.ConfigureMachine(ctx, machine); err != nil {
 		return err
 	}
+	if spec.network != nil {
+		if err := api.ConfigureNetwork(ctx, firecracker.NetworkInterface{ID: "eth0", HostDev: guestnet.TAPName, GuestMAC: guestnet.MAC}); err != nil {
+			return err
+		}
+	}
 	args, kernel := bootArgs, "/"+kernelName
+	if spec.network != nil {
+		args += spec.network.BootArgs()
+	}
 	if err := api.ConfigureBootSource(ctx, firecracker.BootSource{KernelImagePath: kernel, BootArgs: &args}); err != nil {
 		return err
 	}
@@ -174,7 +194,7 @@ func configureInstance(ctx context.Context, api bootConfigAPI, spec Spec) error 
 		return err
 	}
 	if spec.Profile.agent {
-		cfg := firecracker.VsockConfig{GuestCID: 3, UDSPath: "/" + guestSocketName}
+		cfg := firecracker.VsockConfig{GuestCID: 3, UDSPath: "/" + guestSocket}
 		if err := api.ConfigureVsock(ctx, cfg); err != nil {
 			return err
 		}
@@ -237,6 +257,7 @@ func (s *Sandbox) Stop(ctx context.Context) (Exit, error) {
 		exit, waitErr := s.Wait(ctx)
 		return exit, errors.Join(waitErr, err)
 	}
+	s.closeExec()
 	var guestErr error
 	if s.guestCanStop && !s.shutdownRequested {
 		s.shutdownRequested = true
@@ -296,9 +317,9 @@ func (s *Sandbox) requestGuestShutdown(ctx context.Context) error {
 	return err
 }
 
-// The supervisor may finish cleanup while CtrlAltDel still owns access to
-// the instance socket. Wait for the Manager to return the reservation before
-// reporting final release or interpreting the guest's exit.
+// The supervisor may finish cleanup while a guest operation still owns
+// access to an instance socket. Report final release only after the
+// Manager returns the reservation.
 func (s *Sandbox) observeRelease(ctx context.Context, exit jailer.Exit, err error) (jailer.Exit, error) {
 	if exit.ResourcesReleased && s.released != nil {
 		select {

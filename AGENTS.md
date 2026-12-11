@@ -64,11 +64,77 @@ chroot, KVM, sincronização e protocolo de guest fica dentro do Runtime.
 - Incorpore controles fundamentais às funcionalidades correspondentes.
   Hardening de produção fortalece controles já presentes.
 
+## Pesquisa e reutilização antes de implementar
+
+Aplique esta política a cada implementação a partir da Fase 7.1 — Guest
+Filesystem Operations. Ao resolver dúvidas de implementação, arquitetura,
+contratos, kernel, concorrência, segurança ou recursos, consulte os oito
+projetos da tabela para identificar soluções relevantes ao escopo.
+
+| Projeto | Referência técnica |
+| --- | --- |
+| [Firecracker](https://github.com/firecracker-microvm/firecracker) | Virtualização, API, jailer, virtio, segurança e snapshots |
+| [Firecracker Go SDK](https://github.com/firecracker-microvm/firecracker-go-sdk) | Cliente HTTP, configuração e lifecycle de microVMs |
+| [E2B](https://github.com/e2b-dev/E2B) | Sandboxes, execução, SDK, filesystem e networking |
+| [Flintlock](https://github.com/liquidmetal-dev/flintlock) | Provisionamento e lifecycle de microVMs |
+| [Kata Containers](https://github.com/kata-containers/kata-containers) | Guest Agent, execução, isolamento e comunicação host-guest |
+| [containerd/cgroups](https://github.com/containerd/cgroups) | Cgroups v2, limites, recursos e cleanup |
+| [firecracker-containerd](https://github.com/firecracker-microvm/firecracker-containerd) | Execução em microVMs, armazenamento e lifecycle |
+| [mdlayher/vsock](https://github.com/mdlayher/vsock) | AF_VSOCK, conexões, listeners, deadlines e descritores |
+
+Nas referências pertinentes, examine o código-fonte, os testes, o
+tratamento de erros e as issues e decisões arquiteturais relacionadas.
+Compare os comportamentos com os requisitos do Ju-Jail e confira a
+documentação oficial da versão utilizada. Use as fontes primárias
+aplicáveis. [Documentação do Go](https://go.dev/doc/),
+[Effective Go](https://go.dev/doc/effective_go),
+[Go Code Review Comments](https://go.dev/wiki/CodeReviewComments),
+[biblioteca padrão](https://pkg.go.dev/std),
+[documentação do kernel Linux](https://docs.kernel.org/),
+[Linux man-pages](https://man7.org/linux/man-pages/) e
+[documentação do systemd](https://www.freedesktop.org/software/systemd/man/).
+Aplique *A Philosophy of Software Design* conforme a seção de design.
+
+Use como orientação, em ordem de preferência, os recursos nativos do
+Firecracker, os do Linux, a biblioteca padrão do Go, as dependências
+existentes, as bibliotecas externas maduras e especializadas e, por fim,
+uma implementação própria justificada. Compare o custo total de
+complexidade e manutenção. Reutilize, componha ou adapte conforme o
+contrato e preserve o encapsulamento, o ownership e as invariantes do
+lifecycle. Uma referência nova, por si só, não justifica refatoração.
+
+Antes de incluir uma dependência externa, avalie adequação, manutenção,
+licença, segurança, dependências transitivas, testes, compatibilidade com
+o toolchain, Linux e Firecracker, custo de manutenção e impacto na
+complexidade e nos contratos existentes. Projetos arquivados ou
+descontinuados ainda podem servir de referência. Ao reutilizar código,
+respeite licença e atribuição.
+
+Justifique código próprio com um motivo concreto, como requisito não
+atendido, complexidade desproporcional, descontinuação, incompatibilidade,
+restrição de segurança ou isolamento, infraestrutura fora do escopo ou
+uma solução comprovadamente menor e mais adequada. Se nenhuma alternativa
+servir, registre a conclusão e prossiga.
+
+| Área | Consultas em profundidade |
+| --- | --- |
+| Filesystem | E2B, Kata Containers, firecracker-containerd e `os.Root` |
+| Networking | Firecracker, E2B, Flintlock, Kata Containers, firecracker-containerd, CNI, netlink e nftables |
+| Sandbox HTTP API | API do E2B, `net/http` e ferramentas de OpenAPI |
+| TypeScript SDK | Vercel Sandbox e E2B para a experiência pública. Openapi-typescript, openapi-fetch e APIs Web nativas para implementação |
+| Snapshots | Mecanismos nativos do Firecracker e padrões de snapshot e restauração nas referências |
+
+Para decisões relevantes, registre de forma concisa os projetos
+efetivamente consultados, arquivos e versões ou commits examinados,
+soluções encontradas, alternativas, escolha e justificativa. Faça a
+pesquisa autonomamente como parte do desenvolvimento, com esforço
+proporcional à decisão e sem aprovação para escolhas rotineiras.
+
 ## Go, tipos e dependências
 
-- Use Go idiomático, biblioteca padrão primeiro, composição e dependências
-  explícitas. Prefira tipos concretos. Interfaces pequenas surgem no
-  consumidor diante de uma necessidade real.
+- Use Go idiomático, composição e dependências explícitas. Prefira tipos
+  concretos. Interfaces pequenas surgem no consumidor diante de uma
+  necessidade real.
 - Restrinja `any` e `map[string]any` a fronteiras justificadas e documentadas.
   Preserve campos opcionais, valores zero e campos obrigatórios conforme
   o contrato externo.
@@ -233,7 +299,7 @@ Quality gates provide technical evidence for the design review.
 Use `docs/roadmap.md` para priorizar o próximo trabalho.
 
 1. Defina o objetivo e os critérios de aceitação.
-2. Inspecione o código e os contratos vigentes.
+2. Inspecione o código e os contratos vigentes e pesquise alternativas conforme a política acima.
 3. Implemente dentro do escopo autorizado.
 4. Execute testes e quality gates.
 5. Obtenha revisão independente de alguém distinto do autor.

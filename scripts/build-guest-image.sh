@@ -33,10 +33,13 @@ cat > image.debugfs <<'COMMANDS'
 write guest-agent /usr/local/bin/ju-jail-guest-agent
 write agent.service /etc/systemd/system/ju-jail-guest-agent.service
 symlink /etc/systemd/system/multi-user.target.wants/ju-jail-guest-agent.service ../ju-jail-guest-agent.service
+rm /etc/resolv.conf
+symlink /etc/resolv.conf /proc/net/pnp
 COMMANDS
 for inode in /usr/local/bin/ju-jail-guest-agent \
              /etc/systemd/system/ju-jail-guest-agent.service \
-             /etc/systemd/system/multi-user.target.wants/ju-jail-guest-agent.service; do
+             /etc/systemd/system/multi-user.target.wants/ju-jail-guest-agent.service \
+             /etc/resolv.conf; do
   for field in atime mtime ctime crtime; do
     printf 'set_inode_field %s %s @%s\n' "$inode" "$field" "$epoch" >> image.debugfs
   done
@@ -60,8 +63,11 @@ check_inode() {
 check_inode /usr/local/bin/ju-jail-guest-agent 0755
 check_inode /etc/systemd/system/ju-jail-guest-agent.service 0644
 check_inode /etc/systemd/system/multi-user.target.wants/ju-jail-guest-agent.service 0777
+check_inode /etc/resolv.conf 0777
 debugfs -R 'stat /etc/systemd/system/multi-user.target.wants/ju-jail-guest-agent.service' guest-rootfs.ext4 |
   grep -F 'Fast link dest: "../ju-jail-guest-agent.service"'
+debugfs -R 'stat /etc/resolv.conf' guest-rootfs.ext4 |
+  grep -F 'Fast link dest: "/proc/net/pnp"'
 e2fsck -fn guest-rootfs.ext4
 printf '%s  %s\n' "$base_hash" "$base" | sha256sum --check --strict
 
@@ -70,9 +76,13 @@ image_hash=$(sha256sum guest-rootfs.ext4 | cut -d' ' -f1)
 jq --arg image "$image_hash" --arg binary "$agent_hash" --arg base "$base_hash" \
    --argjson size "$(stat -c%s guest-rootfs.ext4)" '
   .configuration.guest_agent_protocol = 1 |
+  .configuration.guest_agent_exec = true |
+  .configuration.guest_agent_files = true |
+  .configuration.guest_agent_streams = true |
+  .configuration.guest_agent_network = true |
   .artifacts += [{
     role: "ubuntu_guest_agent_ext4",
-    version: "guest-agent-protocol-1",
+    version: "guest-agent-protocol-1-streams",
     architecture: "x86_64",
     sha256: $image,
     size_bytes: $size,
@@ -80,7 +90,8 @@ jq --arg image "$image_hash" --arg binary "$agent_hash" --arg base "$base_hash" 
     agent_sha256: $binary,
     recipe: "scripts/build-guest-image.sh"
   }]' "$manifest" > guest-boot-artifacts.json
-sha256sum guest-agent guest-rootfs.ext4 guest-boot-artifacts.json
+sha256sum guest-agent guest-rootfs.ext4 guest-boot-artifacts.json > SHA256SUMS
+sha256sum --check --strict SHA256SUMS
 unlink installed-agent
 unlink installed.service
 unlink image.debugfs

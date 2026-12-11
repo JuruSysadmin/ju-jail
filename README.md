@@ -9,8 +9,10 @@ autenticada através de um SDK de alto nível. Agentes, LLMs, prompts e
 orquestração da aplicação pertencem ao consumidor externo.
 
 O produto reúne Ju-Jail Runtime em Go, Sandbox HTTP API, TypeScript SDK e
-Guest Agent. API, SDK, execução de comandos no guest e operações de arquivos
-ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
+Guest Agent. A execução de comandos, as operações de arquivos no guest e
+o networking opt-in passaram em smokes no host. A Fase 7.3 acrescenta
+streaming de arquivos e quota do workspace antes da Sandbox HTTP API.
+O binário atual mantém o nome `runner` e sua CLI.
 
 ## Estado atual
 
@@ -24,13 +26,26 @@ ainda são planejados. O binário atual mantém o nome `runner` e sua CLI.
 | Implementado, smoke privilegiado passou | Limites por sandbox de CPU, memória, swap e tarefas no host via cgroups v2 |
 | Implementado, smoke privilegiado passou | [Admissão local, reservas e TTL por sandbox](docs/resource-admission.md) |
 | Implementado, smoke privilegiado passou | [Guest Agent e readiness via virtio-vsock](docs/guest-agent-vsock.md) |
-| Planejado | Execução de comandos no guest, arquivos/rede, Sandbox HTTP API e SDK TypeScript |
+| Aprovado tecnicamente | [Execução limitada no guest](docs/guest-agent-vsock.md#resultado-do-smoke-privilegiado-da-fase-62) e [Fase 7.1, arquivos via virtio-vsock](docs/guest-filesystem.md#resultado-do-smoke-privilegiado) |
+| Validado em KVM | [Isolamento dos sockets por geração e networking opt-in](docs/guest-networking.md#resultado-dos-smokes-em-kvm) |
+| Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
+| Planejado | Sandbox HTTP API, SDK TypeScript e integração Next.js |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
-confiabilidade do supervisor está no commit `a764a99`. A capacidade de
-executar código isolado pelo produto e o SDK serão entregues nas fases
-correspondentes. A direção e o estado detalhado estão na
+confiabilidade do supervisor está no commit `a764a99`. A direção e o
+estado detalhado estão na
 [descrição do produto](docs/product.md) e no [roadmap](docs/roadmap.md).
+
+### Aprovação técnica da Fase 7.1
+
+`TestRealGuestFiles` passou em 12,88 s no host KVM. O unit systemd
+terminou com `0/SUCCESS` em 12,909 s. O smoke verificou transferências
+textuais, binárias e vazias, execução de script no workspace e
+isolamento entre duas microVMs. Verificou a rejeição de arquivos,
+permissões e tamanhos inválidos e a preservação do destino em
+`ENOSPC` na escrita atômica. Reap, devolução das reservas, reutilização
+dos dois IDs e integridade das imagens base e derivada também foram
+confirmados. [Evidências do smoke](docs/guest-filesystem.md#resultado-do-smoke-privilegiado).
 
 ## Arquitetura pretendida
 
@@ -170,8 +185,8 @@ seus comandos existentes. O procedimento de smoke privilegiado está na
 
 A sequência aprovada é fundação e CI → host capabilities → cliente
 Firecracker → supervisor/jailer → lifecycle e primeiro boot → recursos →
-Guest Agent/vsock → filesystem/rede → Sandbox HTTP API → TypeScript SDK →
-exemplos Next.js → hardening → performance.
+Guest Agent/vsock → filesystem → isolamento e conectividade de rede →
+Sandbox HTTP API → TypeScript SDK → Next.js → hardening → performance.
 
 A [validação privilegiada do primeiro boot](docs/first-microvm-boot.md)
 passou no host de integração. O resultado cobre o perfil controlado

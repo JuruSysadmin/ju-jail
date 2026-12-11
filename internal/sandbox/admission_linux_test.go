@@ -97,7 +97,7 @@ func TestAdmissionIntegerAccounting(t *testing.T) {
 	for _, resource := range []string{"CPU", "memory"} {
 		t.Run(resource, func(t *testing.T) {
 			m := admissionManager(Capacity{MaxSandboxes: 2, CPUMillicores: math.MaxUint64, HostMemoryBytes: math.MaxUint64}, nil)
-			r, err := m.reserve(t.Context(), "first", resourceCharge{cpu: math.MaxUint64 - 1, memory: math.MaxUint64 - 1}, time.Minute)
+			r, err := m.reserve(t.Context(), "first", resourceCharge{cpu: math.MaxUint64 - 1, memory: math.MaxUint64 - 1}, time.Minute, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestAdmissionIntegerAccounting(t *testing.T) {
 			if resource == "CPU" {
 				charge = resourceCharge{cpu: 2, memory: 1}
 			}
-			_, err = m.reserve(t.Context(), "second", charge, time.Minute)
+			_, err = m.reserve(t.Context(), "second", charge, time.Minute, false)
 			var denied *CapacityError
 			if !errors.As(err, &denied) {
 				t.Fatalf("ledger overflowed: %v", err)

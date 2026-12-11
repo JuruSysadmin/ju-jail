@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 ]]; then
-  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR\n' "$0" >&2
+if [[ $# != 3 && $# != 4 ]]; then
+  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream]\n' "$0" >&2
   exit 2
+fi
+
+test_filter='^TestRealGuestAgent$'
+if [[ $# == 4 ]]; then
+  case "$4" in
+    exec) test_filter='^TestRealGuestExec$' ;;
+    files) test_filter='^TestRealGuestFiles$' ;;
+    network) test_filter='^TestRealGuestNetwork$' ;;
+    stream) test_filter='^TestRealGuestStreaming$' ;;
+    *) exit 2 ;;
+  esac
 fi
 
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -11,17 +22,26 @@ base=$(realpath -- "$1")
 kernel=$(realpath -- "$2")
 image=$(realpath -- "$3")
 manifest="$repo/docs/first-boot-artifacts.json"
-test -r "$base"
-test -r "$kernel"
-test -r "$image/guest-boot-artifacts.json"
-test -r "$image/guest-rootfs.ext4"
-test -c /dev/kvm
+for artifact in "$base" "$kernel" "$image/guest-boot-artifacts.json" "$image/guest-rootfs.ext4"; do
+  if [[ ! -r $artifact ]]; then
+    printf 'Smoke requires a readable artifact: %s\n' "$artifact" >&2
+    exit 1
+  fi
+done
+if [[ ! -c /dev/kvm ]]; then
+  printf 'Smoke requires /dev/kvm on the host.\n' >&2
+  exit 1
+fi
 export GOTOOLCHAIN=local
-test "$(go env GOVERSION)" = go1.27.5
+go_version=$(go env GOVERSION)
+if [[ $go_version != go1.27.5 ]]; then
+  printf 'Smoke requires Go 1.27.5 on PATH with GOROOT unset; found %s.\n' "$go_version" >&2
+  exit 1
+fi
 getent passwd 943
 getent group 943
 
-smoke_dir=$(mktemp -d /tmp/jj-guest-smoke.XXXXXXXX)
+smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/jj-guest-smoke.XXXXXXXX")
 trap 'if [ -f "$smoke_dir/sandbox.test" ]; then unlink "$smoke_dir/sandbox.test"; fi; rmdir "$smoke_dir"' EXIT
 (
   cd -- "$repo"
@@ -43,5 +63,9 @@ sudo /usr/bin/systemd-run --unit="$unit" --slice=system.slice \
     export JU_JAIL_SMOKE_FIRECRACKER=/opt/ju-jail/firecracker/v1.17.0/firecracker
     export JU_JAIL_BOOT_MANIFEST="$3" JU_JAIL_BOOT_KERNEL="$4" JU_JAIL_BOOT_ROOTFS="$5"
     export JU_JAIL_AGENT_MANIFEST="$6/guest-boot-artifacts.json" JU_JAIL_AGENT_ROOTFS="$6/guest-rootfs.ext4"
-    exec "$2" -test.run "^TestRealGuestAgent$" -test.count=1 -test.v
-  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image"
+    if [[ "$7" == "^TestRealGuestNetwork$" ]]; then
+      export JU_JAIL_NETWORK_SMOKE_ISOLATED=1
+      exec /usr/bin/unshare --net --mount --propagation private -- "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
+    fi
+    exec "$2" -test.run "$7" -test.count=1 -test.v -test.timeout=5m
+  ' bash "$unit" "$smoke_dir/sandbox.test" "$manifest" "$kernel" "$base" "$image" "$test_filter"

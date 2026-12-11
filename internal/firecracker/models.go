@@ -101,6 +101,13 @@ type VsockConfig struct {
 	UDSPath  string `json:"uds_path"`
 }
 
+// NetworkInterface connects a guest NIC to a TAP in the VMM's network namespace.
+type NetworkInterface struct {
+	ID       string `json:"iface_id"`
+	HostDev  string `json:"host_dev_name"`
+	GuestMAC string `json:"guest_mac"`
+}
+
 // BootSource paths are resolved by Firecracker in its own filesystem view.
 type BootSource struct {
 	KernelImagePath string  `json:"kernel_image_path"`

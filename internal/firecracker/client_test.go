@@ -341,3 +341,36 @@ func writeResponse(t *testing.T, w http.ResponseWriter, status int, body string)
 		t.Errorf("write fixture response: %v", err)
 	}
 }
+
+func TestConfigureNetwork(t *testing.T) {
+	client := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, http.MethodPut, "/network-interfaces/eth0",
+			`{"iface_id":"eth0","host_dev_name":"jj-tap","guest_mac":"02:4a:55:00:00:02"}`)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	good := NetworkInterface{ID: "eth0", HostDev: "jj-tap", GuestMAC: "02:4a:55:00:00:02"}
+	if err := client.ConfigureNetwork(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []NetworkInterface{
+		{
+			ID:       "eth/0",
+			HostDev:  good.HostDev,
+			GuestMAC: good.GuestMAC,
+		},
+		{
+			ID:       good.ID,
+			HostDev:  strings.Repeat("x", 16),
+			GuestMAC: good.GuestMAC,
+		},
+		{
+			ID:       good.ID,
+			HostDev:  good.HostDev,
+			GuestMAC: "ff:ff:ff:ff:ff:ff",
+		},
+	} {
+		if err := client.ConfigureNetwork(t.Context(), bad); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("invalid network config %+v: %v", bad, err)
+		}
+	}
+}

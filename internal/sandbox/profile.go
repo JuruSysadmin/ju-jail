@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"runner/internal/guest"
+	"runner/internal/guestnet"
 	"runner/internal/jailer"
 )
 
@@ -21,7 +22,15 @@ type Spec struct {
 	Profile                                          Profile
 	Resources                                        jailer.ResourceLimits
 	TTL                                              time.Duration
+	Egress                                           *EgressPolicy
+	network                                          *guestnet.Lease
 }
+
+// EgressPolicy grants selected IPv4 destinations and a DNS resolver.
+type EgressPolicy = guestnet.Policy
+
+// NetworkConfig defines the dedicated network resources of the host operator.
+type NetworkConfig = guestnet.HostConfig
 
 type Profile struct {
 	kernel, rootFS digest
@@ -29,6 +38,10 @@ type Profile struct {
 	cpus           uint8
 	memory         uint64
 	agent          bool
+	agentExec      bool
+	agentFiles     bool
+	agentStreams   bool
+	agentNetwork   bool
 }
 
 type digest struct {
@@ -53,6 +66,10 @@ func ReadProfile(r io.Reader) (Profile, error) {
 			Memory        uint64 `json:"memory_mib"`
 			Networking    *bool  `json:"networking"`
 			AgentProtocol uint16 `json:"guest_agent_protocol"`
+			AgentExec     bool   `json:"guest_agent_exec"`
+			AgentFiles    bool   `json:"guest_agent_files"`
+			AgentStreams  bool   `json:"guest_agent_streams"`
+			AgentNetwork  bool   `json:"guest_agent_network"`
 		} `json:"configuration"`
 		Artifacts []manifestArtifact `json:"artifacts"`
 	}
@@ -65,11 +82,15 @@ func ReadProfile(r io.Reader) (Profile, error) {
 		c.CPUs != 1 || c.Memory != 256 || c.Networking == nil || *c.Networking {
 		return Profile{}, errors.New("manifest does not match the first boot profile")
 	}
-	if c.AgentProtocol != 0 && c.AgentProtocol != guest.Version {
+	if !validGuestCapabilities(c.AgentProtocol, c.AgentExec, c.AgentFiles || c.AgentNetwork) || (c.AgentStreams && !c.AgentFiles) {
 		return Profile{}, errors.New("unsupported guest image protocol version")
 	}
-	p := Profile{cpus: c.CPUs, memory: c.Memory, agent: c.AgentProtocol != 0}
+	p := Profile{cpus: c.CPUs, memory: c.Memory, agent: c.AgentProtocol != 0, agentExec: c.AgentExec, agentFiles: c.AgentFiles, agentStreams: c.AgentStreams, agentNetwork: c.AgentNetwork}
 	return p.selectArtifacts(m.Artifacts)
+}
+
+func validGuestCapabilities(protocol uint16, exec, needsExec bool) bool {
+	return (protocol == guest.Version || protocol == 0 && !exec) && (!needsExec || exec)
 }
 
 type manifestArtifact struct {

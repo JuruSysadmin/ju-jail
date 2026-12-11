@@ -147,6 +147,16 @@ func (c *Client) ConfigureVsock(ctx context.Context, cfg VsockConfig) error {
 	return mutate(ctx, c, "configure vsock", http.MethodPut, "/vsock", cfg)
 }
 
+// ConfigureNetwork attaches the virtio-net device before InstanceStart.
+func (c *Client) ConfigureNetwork(ctx context.Context, cfg NetworkInterface) error {
+	mac, err := net.ParseMAC(cfg.GuestMAC)
+	if !validDriveID(cfg.ID) || !validDriveID(cfg.HostDev) || len(cfg.HostDev) >= 16 ||
+		err != nil || len(mac) != 6 || mac[0]&1 != 0 {
+		return fmt.Errorf("configure network: %w", ErrInvalidValue)
+	}
+	return mutate(ctx, c, "configure network", http.MethodPut, "/network-interfaces/"+cfg.ID, cfg)
+}
+
 func (c *Client) ConfigureDrive(ctx context.Context, drive Drive) error {
 	if !validDriveID(drive.ID) {
 		return fmt.Errorf("configure drive: %w", ErrInvalidDriveID)
@@ -210,7 +220,7 @@ func (c *Client) ResumeInstance(ctx context.Context) error {
 // concrete payloads. The type union keeps every payload concrete (no any)
 // while avoiding five copies of the same logic; it is a closed set inside
 // this package, not an extension point — a new payload joins explicitly.
-func mutate[T MachineConfig | BootSource | Drive | VsockConfig | instanceAction | vmState](ctx context.Context, c *Client, operation, method, path string, payload T) error {
+func mutate[T MachineConfig | BootSource | Drive | VsockConfig | NetworkInterface | instanceAction | vmState](ctx context.Context, c *Client, operation, method, path string, payload T) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("%s: encode request: %w", operation, err)
