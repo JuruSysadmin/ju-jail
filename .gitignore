@@ -13,3 +13,7 @@ sdk/.test-dist/
 
 # Cloudflare Wrangler local cache
 .wrangler/
+
+# Operator deploy config and local staging (never commit secrets)
+/deploy/.env
+/build/

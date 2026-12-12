@@ -8,7 +8,7 @@ Type=exec
 Slice=system.slice
 RuntimeDirectory=ju-jail
 RuntimeDirectoryMode=0755
-StateDirectory=ju-jail/w
+StateDirectory=${STATE_DIRECTORY}
 StateDirectoryMode=0700
 # The jailer needs the same file creation modes as the KVM smoke harness.
 UMask=0022
@@ -20,4 +20,4 @@ KillMode=mixed
 TimeoutStopSec=45s
 Restart=on-failure
 RestartSec=2s
-ExecStart=/usr/bin/bash -euc 'echo "+cpu +memory +pids" > /sys/fs/cgroup/system.slice/ju-jail-supervisor.service/cgroup.subtree_control; exec /opt/ju-jail/bin/runner supervisor --config /etc/ju-jail/supervisor.json'
+ExecStart=/usr/bin/bash -euc 'echo "+cpu +memory +pids" > ${CGROUP_PATH}/cgroup.subtree_control; exec ${PREFIX}/bin/runner supervisor --config ${CONFIG_DIR}/supervisor.json'

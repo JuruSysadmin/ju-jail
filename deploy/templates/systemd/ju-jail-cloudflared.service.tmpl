@@ -7,8 +7,8 @@ PartOf=ju-jail-api.service
 
 [Service]
 DynamicUser=yes
-LoadCredential=tunnel-token:/etc/ju-jail/tunnel-token
-ExecStart=/opt/ju-jail/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel-token
+LoadCredential=tunnel-token:${CONFIG_DIR}/tunnel-token
+ExecStart=${PREFIX}/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel-token
 Restart=on-failure
 
 [Install]

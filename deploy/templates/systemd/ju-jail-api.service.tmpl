@@ -1,0 +1,24 @@
+[Unit]
+Description=Ju-Jail loopback API
+BindsTo=ju-jail-supervisor.service
+After=ju-jail-supervisor.service
+PartOf=ju-jail-supervisor.service
+
+[Service]
+Type=exec
+User=${API_USER}
+Group=${API_USER}
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+Restart=on-failure
+TimeoutStopSec=10s
+LoadCredential=origin.crt:${CONFIG_DIR}/tls/api.crt
+LoadCredential=origin.key:${CONFIG_DIR}/tls/api.key
+ExecStart=${PREFIX}/bin/runner api --listen ${API_LISTEN} --supervisor-socket ${SOCKET_PATH} --auth-mode cloudflare-access --access-team-domain ${ACCESS_TEAM_DOMAIN} --access-audience ${ACCESS_AUDIENCE} --tls-cert %d/origin.crt --tls-key %d/origin.key
+
+[Install]
+WantedBy=multi-user.target
