@@ -100,12 +100,12 @@ Ju-Jail. Não publique o npm candidato até concluir esta etapa.
 
 ## Smoke Cloudflare e R2
 
-1. Rode a partir da raiz do Runner
-   `npm --prefix ../sdk run build`, então
-   `node --env-file="$HOME/nextjs-sdk/.env.local" ../sdk/examples/smoke.mjs https://sandbox-api.infrapilot.lat`.
-   Registre readiness válido e as recusas anônima, inválida e direta
-   ao origin. A prova compara os 30 MiB, o hash lido no guest e o hash
-   do consumidor. Execute também as cinco lições do playground.
+1. Com o Runtime instalado via [`deploy/`](../deploy/) e o Tunnel ativo,
+   rode o smoke do [`ju-jail-sdk`](https://github.com/JuruSysadmin/ju-jail-sdk)
+   apontando para o seu `TUNNEL_HOSTNAME`, com Service Token num env file
+   do **consumidor** (nunca no Runtime). Registre readiness válido e as
+   recusas anônima, inválida e direta ao origin. A prova compara os 30 MiB,
+   o hash lido no guest e o hash do consumidor.
 2. Registre os tempos do SDK para upload e download e os eventos do
    supervisor `r2_read`, `guest_import`, `guest_export` e `r2_write`.
    Nos diagnósticos de rede registre apenas método, hostname e duração.
