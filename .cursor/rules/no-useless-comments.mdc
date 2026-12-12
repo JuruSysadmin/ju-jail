@@ -1,0 +1,12 @@
+---
+description: Ban narrating comments; delete them when found
+alwaysApply: true
+---
+
+# Sem comentários inúteis
+
+- Não escreva comentários que só repetem o código (`// cria o client`, `# copia o arquivo`, headers óbvios de script).
+- Não comente o "o quê" quando o código já diz; comente só o "porquê" não óbvio (segurança, contrato, restrição de kernel/systemd, workaround com causa).
+- Godoc em APIs exportadas e `//shellcheck` / `//nolint` justificados continuam permitidos.
+- Ao editar qualquer arquivo: se houver comentário inútil, **apague-o na mesma mudança** — não deixe para depois e não peça confirmação para limpeza trivial.
+- Em `.env` / exemplos de config: zero comentário narrativo; só `KEY=value`.

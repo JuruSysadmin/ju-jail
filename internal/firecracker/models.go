@@ -1,55 +1,39 @@
 package firecracker
 
-// CPUTemplate is a Swagger CpuTemplate value. Firecracker marks the field
-// deprecated, but it remains part of the v1.17.0 contract.
+// Firecracker marks CpuTemplate deprecated, but it remains part of the v1.17.0 contract.
 type CPUTemplate string
 
 const (
-	// CPUTemplateC3 selects the C3 template.
-	CPUTemplateC3 CPUTemplate = "C3"
-	// CPUTemplateT2 selects the T2 template.
-	CPUTemplateT2 CPUTemplate = "T2"
-	// CPUTemplateT2S selects the T2S template.
-	CPUTemplateT2S CPUTemplate = "T2S"
-	// CPUTemplateT2CL selects the T2CL template.
+	CPUTemplateC3   CPUTemplate = "C3"
+	CPUTemplateT2   CPUTemplate = "T2"
+	CPUTemplateT2S  CPUTemplate = "T2S"
 	CPUTemplateT2CL CPUTemplate = "T2CL"
-	// CPUTemplateT2A selects the T2A template.
-	CPUTemplateT2A CPUTemplate = "T2A"
+	CPUTemplateT2A  CPUTemplate = "T2A"
 )
 
-// HugePages is a Swagger huge_pages value.
+// None is regular 4K pages, Transparent is madvise, and 2M is hugetlbfs.
 type HugePages string
 
 const (
-	// HugePagesNone uses regular 4K pages.
-	HugePagesNone HugePages = "None"
-	// HugePagesTransparent uses transparent hugepages via madvise.
+	HugePagesNone        HugePages = "None"
 	HugePagesTransparent HugePages = "Transparent"
-	// HugePages2M uses explicit 2MiB hugetlbfs pages.
-	HugePages2M HugePages = "2M"
+	HugePages2M          HugePages = "2M"
 )
 
-// CacheType is a Swagger drive cache_type value.
 type CacheType string
 
 const (
-	// CacheTypeUnsafe selects the Unsafe caching strategy.
-	CacheTypeUnsafe CacheType = "Unsafe"
-	// CacheTypeWriteback selects the Writeback caching strategy.
+	CacheTypeUnsafe    CacheType = "Unsafe"
 	CacheTypeWriteback CacheType = "Writeback"
 )
 
-// IOEngine is a Swagger drive io_engine value.
 type IOEngine string
 
 const (
-	// IOEngineSync selects the synchronous IO engine.
-	IOEngineSync IOEngine = "Sync"
-	// IOEngineAsync selects the asynchronous IO engine.
+	IOEngineSync  IOEngine = "Sync"
 	IOEngineAsync IOEngine = "Async"
 )
 
-// InstanceActionType is a Swagger action_type value.
 type InstanceActionType string
 
 const (
@@ -57,7 +41,7 @@ const (
 	instanceActionSendCtrlAltDel InstanceActionType = "SendCtrlAltDel"
 )
 
-// VMState is a Swagger Vm state value used by PauseInstance and ResumeInstance.
+// VMState is the body of PauseInstance and ResumeInstance.
 type VMState string
 
 const (
@@ -85,7 +69,7 @@ type VersionInfo struct {
 	FirecrackerVersion string
 }
 
-// MachineConfig describes the guest. Nil pointers leave optional fields unset.
+// Nil pointers leave optional fields unset.
 type MachineConfig struct {
 	VCPUCount       uint8        `json:"vcpu_count"`
 	MemSizeMiB      uint64       `json:"mem_size_mib"`

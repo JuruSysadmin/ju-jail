@@ -26,10 +26,8 @@ type Spec struct {
 	network                                          *guestnet.Lease
 }
 
-// EgressPolicy grants selected IPv4 destinations and a DNS resolver.
 type EgressPolicy = guestnet.Policy
 
-// NetworkConfig defines the dedicated network resources of the host operator.
 type NetworkConfig = guestnet.HostConfig
 
 type Profile struct {

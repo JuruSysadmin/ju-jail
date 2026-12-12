@@ -6,13 +6,10 @@ import (
 	"runner/internal/guest"
 )
 
-// Command describes a bounded executable invocation in the guest.
 type Command = guest.Command
 
-// EnvVar is a permitted override of the guest environment.
 type EnvVar = guest.EnvVar
 
-// Result contains separate stdout, stderr and the confirmed exit status.
 type Result = guest.Result
 
 var (
