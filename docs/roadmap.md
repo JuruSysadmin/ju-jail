@@ -25,8 +25,8 @@ e valide em hardware real quando aplicável.
 | 7.3 — Streaming File Transfer & Storage Quotas | Upload e download incrementais via vsock, quota nativa do workspace | [Smoke privilegiado passou em KVM](guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | 8 — Sandbox HTTP API | API loopback single-tenant, OpenAPI 3.0.4, supervisor via Unix socket, streaming, idempotência e limites | [Smoke privilegiado passou em KVM](phase-8-http-api.md#resultado-do-smoke-em-kvm) |
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | [Aprovado tecnicamente](phase-9-sdk.md); smoke SDK em KVM PASS |
-| 10 — Cloudflare Access | Service Tokens, Tunnel, validação JWT/JWKS, principals, scopes, ownership, auditoria e SDK remoto | Implementação em andamento; smoke real requer configuração autorizada da conta |
-| 11 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes remotas | Após concluir a Fase 10 |
+| 10 — Cloudflare Access + R2 | Service Tokens, Tunnel, JWT/JWKS, principals, scopes, ownership; transfers grandes via R2; deploy plug-and-play | Implementado. Evidência em [cloudflare-access.md](cloudflare-access.md) e [r2-transfers.md](r2-transfers.md); pacote em [`deploy/`](../deploy/) |
+| 11 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes remotas | Em curso no consumidor externo (`ju-jail-console`) |
 | 12 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Planejado |
 | 13 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
 
@@ -101,5 +101,13 @@ verificados. [Registro técnico do smoke](guest-filesystem.md#resultado-do-smoke
 
 Os smokes da Fase 7.2 validaram o isolamento dos sockets por geração e o
 networking opt-in. A Fase 7.3, a Sandbox HTTP API e o SDK TypeScript
-foram entregues e validados em KVM. Cloudflare Access é a Fase 10; a
-integração server-side remota com Next.js passa para a Fase 11.
+foram entregues e validados em KVM.
+
+## Fechamento da Fase 10
+
+Access (JWT/JWKS, principals, scopes, ownership), Tunnel, transfers R2 e
+o pacote [`deploy/`](../deploy/) plug-and-play estão implementados. A
+evidência operacional está em [cloudflare-access.md](cloudflare-access.md)
+e [r2-transfers.md](r2-transfers.md). Limites conhecidos do caminho
+remoto (ex.: uploads grandes via edge) permanecem registrados nesses
+docs. A integração Next.js segue na Fase 11, no consumidor externo.
