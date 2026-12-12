@@ -30,7 +30,8 @@ no host. O binário atual mantém o nome `runner` e sua CLI.
 | Validado em KVM | [Streaming de arquivos e quota do workspace](docs/guest-streaming.md#resultado-dos-smokes-em-kvm) |
 | Validado em KVM | [Sandbox HTTP API local](docs/phase-8-http-api.md#resultado-do-smoke-em-kvm), com [OpenAPI 3.0.4](docs/openapi.yaml) |
 | Aprovado tecnicamente | [TypeScript SDK `@ju-jail2/sdk` v0.1.0](docs/phase-9-sdk.md); smoke SDK em KVM PASS |
-| Planejado | Integração Next.js (Fase 10) |
+| Implementado | [Cloudflare Access + Tunnel + R2 transfers](docs/cloudflare-access.md); deploy portável em [`deploy/`](deploy/) |
+| Em curso | Integração Next.js (Fase 11) no consumidor externo |
 
 O fluxo de desenvolvimento e revisão está em [docs/development.md](docs/development.md). A correção de
 confiabilidade do supervisor está no commit `a764a99`. A direção e o
