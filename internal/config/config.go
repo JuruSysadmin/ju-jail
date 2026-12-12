@@ -13,13 +13,10 @@ import (
 	"time"
 )
 
-// LogFormat é o formato de saída do logger estruturado.
 type LogFormat string
 
 const (
-	// LogFormatText escreve logs legíveis para humanos, um evento por linha.
 	LogFormatText LogFormat = "text"
-	// LogFormatJSON escreve um objeto JSON por evento, para consumo por máquinas.
 	LogFormatJSON LogFormat = "json"
 )
 
@@ -31,8 +28,6 @@ const (
 	defaultShutdownTimeout = 10 * time.Second
 )
 
-// Config reúne os parâmetros operacionais do processo.
-//
 // Valores construídos diretamente (sem Load) devem ser conferidos com
 // Validate antes do uso: o tipo, sozinho, não garante os invariantes.
 type Config struct {
@@ -50,7 +45,6 @@ func Default() Config {
 	}
 }
 
-// EnvError identifica a variável que falhou na validação.
 type EnvError struct {
 	Name string
 	Err  error

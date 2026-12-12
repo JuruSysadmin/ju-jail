@@ -10,10 +10,8 @@ import (
 
 const (
 	// WorkspaceDir can be passed as Command.Dir to access transferred files.
-	WorkspaceDir = guest.WorkspaceDir
-	// MaxFileBytes bounds the contents of each read or write.
-	MaxFileBytes = guest.MaxFileBytes
-	// MaxStreamBytes bounds Upload and Download.
+	WorkspaceDir   = guest.WorkspaceDir
+	MaxFileBytes   = guest.MaxFileBytes
 	MaxStreamBytes = guest.MaxStreamBytes
 )
 

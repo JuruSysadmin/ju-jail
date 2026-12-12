@@ -20,7 +20,6 @@ const (
 	cleanupTimeout = 2 * time.Second
 )
 
-// Command describes an executable and its arguments inside the guest.
 // Dir defaults to /. A zero Timeout selects the guest maximum (30 s).
 // Env overrides only LANG, LC_ALL, TERM and TZ. Entries must be unique.
 type Command struct {
@@ -31,7 +30,6 @@ type Command struct {
 	Timeout time.Duration `json:"timeout_ns,omitzero"`
 }
 
-// EnvVar is one permitted guest environment override.
 type EnvVar struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`

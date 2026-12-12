@@ -143,6 +143,13 @@ produto. Preserve a implementação Go validada e o encapsulamento de um
 runtime Firecracker self-hosted com uma superfície pública pequena.
 Consulte a [comparação de referências](docs/sdk-developer-experience.md).
 
+## Comentários
+
+- Proibido comentário que só narra o código óbvio. Ao encontrar, apague
+  na mesma edição. Mantenha apenas "porquê" não óbvio, godoc de API
+  exportada e diretivas (`shellcheck`, `nolint`) justificadas. Arquivos
+  `.env` não levam comentário narrativo.
+
 ## Go, tipos e dependências
 
 - Use Go idiomático, composição e dependências explícitas. Prefira tipos
