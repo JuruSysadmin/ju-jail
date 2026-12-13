@@ -17,6 +17,10 @@ tmpl="$deploy_dir/templates"
 kernel_dst="$IMAGES_DIR/vmlinux"
 rootfs_dst="$IMAGES_DIR/guest-rootfs.ext4"
 manifest_dst="$IMAGES_DIR/guest-boot-artifacts.json"
+ruby_rootfs_dst="$IMAGES_DIR/ruby/guest-rootfs.ext4"
+ruby_manifest_dst="$IMAGES_DIR/ruby/guest-boot-artifacts.json"
+python_rootfs_dst="$IMAGES_DIR/python/guest-rootfs.ext4"
+python_manifest_dst="$IMAGES_DIR/python/guest-boot-artifacts.json"
 
 scopes_json=$PRINCIPAL_SCOPES
 jq -e 'type == "array" and length > 0' <<<"$scopes_json" >/dev/null \
@@ -33,6 +37,10 @@ supervisor=$(jq -nc \
   --arg manifest "$manifest_dst" \
   --arg kernel "$kernel_dst" \
   --arg rootfs "$rootfs_dst" \
+  --arg ruby_manifest "$ruby_manifest_dst" \
+  --arg ruby_rootfs "$ruby_rootfs_dst" \
+  --arg python_manifest "$python_manifest_dst" \
+  --arg python_rootfs "$python_rootfs_dst" \
   --arg firecracker "$FIRECRACKER" \
   --arg jailer "$JAILER" \
   --argjson guest_uid "$GUEST_UID" \
@@ -114,6 +122,50 @@ supervisor=$(jq -nc \
         memory_mib: 1024,
         max_vcpu_count: 2,
         max_memory_mib: 1024,
+        networking: true
+      },
+      {
+        id: "ruby",
+        manifest: $ruby_manifest,
+        kernel: $kernel,
+        rootfs: $ruby_rootfs,
+        vcpu_count: 1,
+        memory_mib: 512,
+        max_vcpu_count: 1,
+        max_memory_mib: 512,
+        networking: false
+      },
+      {
+        id: "ruby-net",
+        manifest: $ruby_manifest,
+        kernel: $kernel,
+        rootfs: $ruby_rootfs,
+        vcpu_count: 1,
+        memory_mib: 512,
+        max_vcpu_count: 1,
+        max_memory_mib: 512,
+        networking: true
+      },
+      {
+        id: "python",
+        manifest: $python_manifest,
+        kernel: $kernel,
+        rootfs: $python_rootfs,
+        vcpu_count: 1,
+        memory_mib: 512,
+        max_vcpu_count: 1,
+        max_memory_mib: 512,
+        networking: false
+      },
+      {
+        id: "python-net",
+        manifest: $python_manifest,
+        kernel: $kernel,
+        rootfs: $python_rootfs,
+        vcpu_count: 1,
+        memory_mib: 512,
+        max_vcpu_count: 1,
+        max_memory_mib: 512,
         networking: true
       }
     ],
