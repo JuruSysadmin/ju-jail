@@ -20,8 +20,9 @@ const (
 	cleanupTimeout = 2 * time.Second
 )
 
-// Dir defaults to /. A zero Timeout selects the guest maximum (30 s).
-// Env overrides only LANG, LC_ALL, TERM and TZ. Entries must be unique.
+// Command is a guest workload invocation. Dir defaults to /. A zero
+// Timeout selects the guest maximum (30 s). Env overrides only LANG,
+// LC_ALL, TERM and TZ. Entries must be unique.
 type Command struct {
 	Path    string        `json:"path"`
 	Args    []string      `json:"args,omitempty"`

@@ -9,9 +9,7 @@ import (
 )
 
 const (
-	// WorkspaceDir is the guest working directory available to Exec workloads.
 	WorkspaceDir = "/run/ju-jail-files/workspace"
-	// MaxFileBytes is the decoded size limit for one file exchange.
 	MaxFileBytes = 16 << 10
 	maxFilePath  = 1024
 	fileTimeout  = 5 * time.Second

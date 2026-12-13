@@ -1,6 +1,7 @@
 package firecracker
 
-// Firecracker marks CpuTemplate deprecated, but it remains part of the v1.17.0 contract.
+// CPUTemplate is a Firecracker CPU template. Firecracker marks
+// CpuTemplate deprecated, but it remains part of the v1.17.0 contract.
 type CPUTemplate string
 
 const (
@@ -11,7 +12,8 @@ const (
 	CPUTemplateT2A  CPUTemplate = "T2A"
 )
 
-// None is regular 4K pages, Transparent is madvise, and 2M is hugetlbfs.
+// HugePages selects the guest huge page mode: None is regular 4K pages,
+// Transparent is madvise, and 2M is hugetlbfs.
 type HugePages string
 
 const (
@@ -69,7 +71,8 @@ type VersionInfo struct {
 	FirecrackerVersion string
 }
 
-// Nil pointers leave optional fields unset.
+// MachineConfig is the Firecracker machine configuration. Nil pointers
+// leave optional fields unset.
 type MachineConfig struct {
 	VCPUCount       uint8        `json:"vcpu_count"`
 	MemSizeMiB      uint64       `json:"mem_size_mib"`

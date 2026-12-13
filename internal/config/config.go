@@ -28,8 +28,9 @@ const (
 	defaultShutdownTimeout = 10 * time.Second
 )
 
-// Valores construídos diretamente (sem Load) devem ser conferidos com
-// Validate antes do uso: o tipo, sozinho, não garante os invariantes.
+// Config é a configuração do Runner. Valores construídos diretamente (sem
+// Load) devem ser conferidos com Validate antes do uso: o tipo, sozinho,
+// não garante os invariantes.
 type Config struct {
 	LogLevel        slog.Level
 	LogFormat       LogFormat

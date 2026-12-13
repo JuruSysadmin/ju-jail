@@ -1,4 +1,3 @@
-// Package guest implements bounded guest operations over virtio-vsock.
 package guest
 
 import (
@@ -66,7 +65,6 @@ func readMessage(r io.Reader, limit uint32) (message, error) {
 	}
 	var m message
 	if err := json.Unmarshal(payload, &m, json.RejectUnknownMembers(true), legacyjson.FormatDurationAsNano(true)); err != nil {
-		// Decoder errors may contain bytes provided by the peer.
 		return message{}, fmt.Errorf("%w: malformed frame", ErrProtocol)
 	}
 	if m.Type == hello && size > maxFrame {
@@ -193,8 +191,6 @@ type wireResult struct {
 	ExitCode *int   `json:"exit_code"`
 }
 
-// Startup replies use a fixed vocabulary and carry no path, argv or raw
-// operating system error text from the guest.
 var startErrno = map[execStatus]syscall.Errno{
 	execStartPerm:    syscall.EPERM,
 	execStartAccess:  syscall.EACCES,
