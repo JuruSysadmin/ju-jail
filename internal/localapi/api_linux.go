@@ -45,10 +45,12 @@ type createRequest struct {
 }
 
 type launchSpec struct {
-	TemplateID string
-	TTL        int
-	VCPUs      uint8
-	MemoryMiB  uint64
+	TemplateID     string
+	TTL            int
+	VCPUs          uint8
+	MemoryMiB      uint64
+	recoveryCgroup string
+	networked      bool
 }
 
 type sandboxReply struct {
@@ -146,17 +148,18 @@ type streamOperations interface {
 }
 
 type supervisor struct {
-	start      func(context.Context, string, launchSpec) (time.Time, error)
-	lookup     func(string) (session, bool)
-	templates  map[string]loadedTemplate
-	records    *ledger
-	logger     *slog.Logger
-	authMode   string
-	principals map[string]access.Principal
-	transfers  *transfers
-	admission  sync.Mutex
-	ready      atomic.Bool
-	maxTTL     int
+	start          func(context.Context, string, launchSpec) (time.Time, error)
+	lookup         func(string) (session, bool)
+	templates      map[string]loadedTemplate
+	records        *ledger
+	logger         *slog.Logger
+	authMode       string
+	principals     map[string]access.Principal
+	transfers      *transfers
+	admission      sync.Mutex
+	ready          atomic.Bool
+	maxTTL         int
+	recoveryCgroup string
 }
 
 func (s *supervisor) handler() http.HandlerFunc {

@@ -77,7 +77,10 @@ func (s *supervisor) resolveLaunch(input createRequest) (launchSpec, error) {
 	if cpus < 1 || cpus > tmpl.MaxVCPUCount || memory < tmpl.MemoryMiB || memory > tmpl.MaxMemoryMiB || memory%128 != 0 {
 		return launchSpec{}, errInput
 	}
-	return launchSpec{TemplateID: tmpl.ID, TTL: input.TTL, VCPUs: cpus, MemoryMiB: memory}, nil
+	return launchSpec{
+		TemplateID: tmpl.ID, TTL: input.TTL, VCPUs: cpus, MemoryMiB: memory,
+		recoveryCgroup: s.recoveryCgroup, networked: tmpl.Egress != nil,
+	}, nil
 }
 
 func (s *supervisor) begin(owner, key string, launch launchSpec) (string, creation, bool, error) {

@@ -130,9 +130,12 @@ operador.
 ## Shutdown e recuperação
 
 O systemd sinaliza o supervisor primeiro (`KillMode=mixed`); ele drena
-HTTP e recolhe guests. Workspaces ou cgroups residuais bloqueiam o
-próximo start e exigem reconciliação manual do operador. Preserve
-`.http-state` e `.socket-generation` ao limpar. Detalhes:
+HTTP e recolhe guests. Após uma queda, o supervisor limpa os cgroups,
+workspaces e recursos de rede das sandboxes criadas com registro de
+recuperação. Resíduos de sandboxes antigas e recursos de ownership
+incerto exigem reconciliação manual antes do próximo start. Preserve
+`.http-state` e `.socket-generation` durante a limpeza. Veja
+[recuperação após crash](phase-12-recovery.md) e a documentação de
 [KillMode](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html).
 
 ## Migração a partir do kit de laboratório

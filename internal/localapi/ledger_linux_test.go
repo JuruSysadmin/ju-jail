@@ -18,7 +18,9 @@ func TestCreationLedgerSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := func(string) (session, bool) { return nil, false }
-	hash, entry, create, err := first.begin("principal-a", "confirmed", testLaunch(), missing)
+	launch := testLaunch()
+	launch.recoveryCgroup = "/sys/fs/cgroup/ju-jail.service"
+	hash, entry, create, err := first.begin("principal-a", "confirmed", launch, missing)
 	if err != nil || !create {
 		t.Fatalf("first reservation: %v", err)
 	}
@@ -29,7 +31,8 @@ func TestCreationLedgerSurvivesRestart(t *testing.T) {
 	if err := first.finish(hash, entry); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, create, err := first.begin("principal-a", "uncertain", testLaunch(), missing); err != nil || !create {
+	launch.networked = true
+	if _, _, create, err := first.begin("principal-a", "uncertain", launch, missing); err != nil || !create {
 		t.Fatalf("pending reservation: %v", err)
 	}
 	if err := first.close(); err != nil {
@@ -81,7 +84,8 @@ func checkLedgerReplay(t *testing.T, dir string, want creation) {
 	if _, got, create, err := recovered.begin("principal-a", "confirmed", testLaunch(), missing); create || err != nil || got != want {
 		t.Fatalf("replayed result: %+v, %v", got, err)
 	}
-	if _, _, create, err := recovered.begin("principal-a", "uncertain", testLaunch(), missing); create || !errors.Is(err, errUncertain) {
-		t.Fatalf("uncertain record: %v", err)
+	if _, got, create, err := recovered.begin("principal-a", "uncertain", testLaunch(), missing); create ||
+		!errors.Is(err, errUncertain) || got.NetworkRecoveryCgroup != want.RecoveryCgroup || got.RecoveryCgroup != "" {
+		t.Fatalf("uncertain network record: %+v, %v", got, err)
 	}
 }

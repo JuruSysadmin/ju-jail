@@ -1,10 +1,13 @@
 package guestnet
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/crc32"
 	"net/netip"
+	"slices"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -112,11 +115,7 @@ func (n *Instance) removeFlows() error {
 // The blackhole route claims the /29 atomically in this host network namespace.
 // More specific routes take precedence only while the owned veth is present.
 func (n *Instance) reserveRoute(block netip.Prefix) error {
-	reservation := &netlink.Route{
-		Dst:   prefixAddress(block.Addr(), block.Bits()).IPNet,
-		Table: unix.RT_TABLE_MAIN, Type: unix.RTN_BLACKHOLE,
-		Protocol: 242, Realm: int(crc32.ChecksumIEEE([]byte(n.owner))&0x7fffffff) + 1,
-	}
+	reservation := reservationRoute(block, n.owner)
 	n.reservation = reservation
 	if err := n.host.RouteAdd(reservation); err != nil {
 		if errors.Is(err, unix.EEXIST) {
@@ -127,12 +126,31 @@ func (n *Instance) reserveRoute(block netip.Prefix) error {
 	return nil
 }
 
+func reservationRoute(block netip.Prefix, owner string) *netlink.Route {
+	// A blackhole has no TCP traffic. Its RTT metrics carry more ownership
+	// bits without changing the route key that makes admission exclusive.
+	digest := sha256.Sum256([]byte(owner))
+	return &netlink.Route{
+		Dst:   prefixAddress(block.Addr(), block.Bits()).IPNet,
+		Table: unix.RT_TABLE_MAIN, Type: unix.RTN_BLACKHOLE,
+		Protocol: 242, Realm: int(crc32.ChecksumIEEE([]byte(owner))&0x7fffffff) + 1,
+		Rtt: int(binary.BigEndian.Uint32(digest[:4])&0x7fffffff) + 1, RttVar: int(binary.BigEndian.Uint32(digest[4:8])&0x7fffffff) + 1,
+	}
+}
+
+func (n *Instance) ownedRoutes() ([]netlink.Route, error) {
+	routes, err := n.host.RouteListFiltered(netlink.FAMILY_V4, n.reservation,
+		netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_REALM|netlink.RT_FILTER_PROTOCOL|netlink.RT_FILTER_TYPE)
+	return slices.DeleteFunc(routes, func(route netlink.Route) bool {
+		return route.Rtt != n.reservation.Rtt || route.RttVar != n.reservation.RttVar
+	}), err
+}
+
 func (n *Instance) releaseRoute() error {
 	if n.reservation == nil {
 		return nil
 	}
-	routes, err := n.host.RouteListFiltered(netlink.FAMILY_V4, n.reservation,
-		netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_REALM|netlink.RT_FILTER_PROTOCOL|netlink.RT_FILTER_TYPE)
+	routes, err := n.ownedRoutes()
 	if err != nil {
 		return err
 	}

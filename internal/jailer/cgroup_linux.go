@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -283,23 +285,124 @@ func (g *cgroup) removeEmpty() error {
 		// path is insufficient evidence that the kernel removed it.
 		return fmt.Errorf("verify cgroup before removal: %w", err)
 	}
+	populated, err := g.populated()
+	if err != nil {
+		return err
+	}
+	if populated {
+		return errors.New("cgroup still populated")
+	}
+	if err := g.verifyIdentity(); err != nil {
+		return fmt.Errorf("recheck cgroup before removal: %w", err)
+	}
+	// rmdir atomically rejects a populated group or existing children,
+	// even if events changed since the preceding read.
+	return g.parent.Remove(g.name)
+}
+
+func (g *cgroup) populated() (bool, error) {
 	root, name := g.parent, filepath.Join(g.name, "cgroup.events")
 	if g.leaf != nil {
 		root, name = g.leaf, "cgroup.events"
 	}
 	events, err := root.ReadFile(name)
 	if err != nil {
-		return fmt.Errorf("read cgroup events: %w", err)
+		return false, fmt.Errorf("read cgroup events: %w", err)
 	}
 	for line := range strings.SplitSeq(string(events), "\n") {
-		if strings.TrimSpace(line) == "populated 0" {
-			if err := g.verifyIdentity(); err != nil {
-				return fmt.Errorf("recheck cgroup before removal: %w", err)
-			}
-			// rmdir atomically rejects a populated group or existing children,
-			// even if events changed since the preceding read.
-			return g.parent.Remove(g.name)
+		switch strings.TrimSpace(line) {
+		case "populated 0":
+			return false, nil
+		case "populated 1":
+			return true, nil
 		}
 	}
-	return errors.New("cgroup still populated or population could not be verified")
+	return false, errors.New("cgroup population could not be verified")
+}
+
+// RecoverCgroup terminates and removes a previously owned jailer leaf. The
+// caller proves ownership from durable state and holds the delegation lock.
+func RecoverCgroup(ctx context.Context, delegated, id string) (failure error) {
+	if !validID.MatchString(id) {
+		return errors.New("invalid jailer cgroup ID")
+	}
+	if err := validateDelegation(delegated); err != nil {
+		return err
+	}
+	parent, err := os.OpenRoot(delegated)
+	if err != nil {
+		return err
+	}
+	defer func() { failure = errors.Join(failure, parent.Close()) }()
+	if err := checkDelegatedParent(parent); err != nil {
+		return err
+	}
+	identity, err := parent.Lstat(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !identity.IsDir() {
+		return errCgroupIdentity
+	}
+	leaf, err := parent.OpenRoot(id)
+	if err != nil {
+		return err
+	}
+	defer func() { failure = errors.Join(failure, leaf.Close()) }()
+	return (&cgroup{parent: parent, leaf: leaf, name: id, identity: identity}).recover(ctx)
+}
+
+func (g *cgroup) recover(ctx context.Context) error {
+	if err := g.verifyIdentity(); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(g.leaf.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			return errors.New("jailer cgroup has unexpected descendants")
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	populated, err := g.populated()
+	if err != nil {
+		return err
+	}
+	if populated {
+		if err := g.killAndWait(ctx); err != nil {
+			return err
+		}
+	}
+	return g.removeEmpty()
+}
+
+func (g *cgroup) killAndWait(ctx context.Context) error {
+	f, err := g.leaf.OpenFile("cgroup.kill", os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("open cgroup.kill: %w", err)
+	}
+	_, err = io.WriteString(f, "1\n")
+	if err := errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("kill cgroup: %w", err)
+	}
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		populated, err := g.populated()
+		if err != nil || !populated {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
 }

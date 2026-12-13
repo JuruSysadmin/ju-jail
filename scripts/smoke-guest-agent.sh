@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 3 && $# != 4 ]]; then
-  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream|http|sdk]\n' "$0" >&2
+  printf 'Usage: %s BASE.ext4 VMLINUX DERIVED_IMAGE_DIR [exec|files|network|stream|http|sdk|recovery]\n' "$0" >&2
   exit 2
 fi
 
@@ -17,8 +17,9 @@ if [[ $# == 4 ]]; then
     files) test_filter='^TestRealGuestFiles$' ;;
     network) test_filter='^TestRealGuestNetwork$' ;;
     stream) test_filter='^TestRealGuestStreaming$' ;;
-    http|sdk)
+    http|sdk|recovery)
       test_filter='^TestRealLocalAPI$'
+      if [[ "$4" == recovery ]]; then test_filter='^TestRealLocalAPIRecovery$'; fi
       package=./internal/localapi
       unit_options+=(--property=PrivateNetwork=yes)
       ;;
@@ -81,7 +82,7 @@ sudo /usr/bin/systemd-run --unit="$unit" --slice=system.slice \
     export JU_JAIL_SMOKE_FIRECRACKER=/opt/ju-jail/firecracker/v1.17.0/firecracker
     export JU_JAIL_BOOT_MANIFEST="$3" JU_JAIL_BOOT_KERNEL="$4" JU_JAIL_BOOT_ROOTFS="$5"
     export JU_JAIL_AGENT_MANIFEST="$6/guest-boot-artifacts.json" JU_JAIL_AGENT_ROOTFS="$6/guest-rootfs.ext4"
-    if [[ "$7" == "^TestRealLocalAPI$" ]]; then
+    if [[ "$7" == "^TestRealLocalAPI$" || "$7" == "^TestRealLocalAPIRecovery$" ]]; then
       export JU_JAIL_API_SMOKE=1 JU_JAIL_API_UID="$8" JU_JAIL_API_GID="$9"
     fi
     if [[ -n "${10}" ]]; then

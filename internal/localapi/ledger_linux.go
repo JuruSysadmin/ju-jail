@@ -26,16 +26,18 @@ const (
 )
 
 type creation struct {
-	ID         string    `json:"id"`
-	Owner      string    `json:"owner,omitempty"`
-	TemplateID string    `json:"template_id"`
-	TTL        int       `json:"ttl"`
-	VCPUs      uint8     `json:"vcpu_count"`
-	MemoryMiB  uint64    `json:"memory_mib"`
-	Started    time.Time `json:"started"`
-	Expires    time.Time `json:"expires,omitzero"`
-	Status     int       `json:"status,omitempty"`
-	Code       string    `json:"code,omitempty"`
+	ID                    string    `json:"id"`
+	Owner                 string    `json:"owner,omitempty"`
+	TemplateID            string    `json:"template_id"`
+	TTL                   int       `json:"ttl"`
+	VCPUs                 uint8     `json:"vcpu_count"`
+	MemoryMiB             uint64    `json:"memory_mib"`
+	Started               time.Time `json:"started"`
+	Expires               time.Time `json:"expires,omitzero"`
+	Status                int       `json:"status,omitempty"`
+	Code                  string    `json:"code,omitempty"`
+	RecoveryCgroup        string    `json:"recovery_cgroup,omitempty"`
+	NetworkRecoveryCgroup string    `json:"network_recovery_cgroup,omitempty"`
 }
 
 type ledger struct {
@@ -93,9 +95,19 @@ func (l *ledger) load() error {
 		if err != nil || len(digest) != sha256.Size || !entry.valid() || seen[entry.ID] {
 			return errUnavailable
 		}
+		if !entry.validRecoveryBinding() {
+			return errUnavailable
+		}
 		seen[entry.ID] = true
 	}
 	return nil
+}
+
+func (entry creation) validRecoveryBinding() bool {
+	if entry.NetworkRecoveryCgroup != "" {
+		return entry.RecoveryCgroup == "" && canonicalPath(entry.NetworkRecoveryCgroup)
+	}
+	return entry.RecoveryCgroup == "" || canonicalPath(entry.RecoveryCgroup)
 }
 
 func (entry creation) validResources() bool {
@@ -153,6 +165,12 @@ func (l *ledger) begin(owner, key string, launch launchSpec, active func(string)
 	entry := creation{
 		ID: "j" + strings.ToLower(rand.Text()), Owner: owner, TemplateID: launch.TemplateID,
 		TTL: launch.TTL, VCPUs: launch.VCPUs, MemoryMiB: launch.MemoryMiB, Started: now,
+	}
+	// Older supervisors only know how to recover the offline binding.
+	if launch.networked {
+		entry.NetworkRecoveryCgroup = launch.recoveryCgroup
+	} else {
+		entry.RecoveryCgroup = launch.recoveryCgroup
 	}
 	l.entries[hash], l.pending[hash] = entry, true
 	return hash, entry, true, l.save()

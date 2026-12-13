@@ -292,8 +292,7 @@ func listenPrivate(ctx context.Context, address string, uid, gid uint32) (*peerL
 	if err := checkSocketPath(address); err != nil {
 		return nil, err
 	}
-	var lc net.ListenConfig
-	c, err := lc.Listen(ctx, "unix", address)
+	c, err := bindSupervisorSocket(ctx, address)
 	if err != nil {
 		return nil, fmt.Errorf("listen on private socket: %w", err)
 	}

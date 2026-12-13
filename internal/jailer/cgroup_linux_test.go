@@ -264,6 +264,21 @@ func TestConcurrentCgroupReservations(t *testing.T) {
 	}
 }
 
+func TestCgroupRecoveryRejectsDescendants(t *testing.T) {
+	group := fakeCgroup(t, t.TempDir(), "sandbox")
+	writeControl(t, group.leaf, "cgroup.events", "populated 1\n")
+	writeControl(t, group.leaf, "cgroup.kill", "")
+	if err := group.leaf.Mkdir("unexpected", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := group.recover(t.Context()); err == nil {
+		t.Fatal("recovery accepted a cgroup with descendants")
+	}
+	if data, err := group.leaf.ReadFile("cgroup.kill"); err != nil || len(data) != 0 {
+		t.Fatalf("recovery signaled an unexpected subtree: %q, %v", data, err)
+	}
+}
+
 func fakeCgroup(t *testing.T, base, id string) *cgroup {
 	t.Helper()
 	parent, err := os.OpenRoot(base)

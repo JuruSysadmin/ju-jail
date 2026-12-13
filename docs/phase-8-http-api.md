@@ -118,11 +118,10 @@ hora. Registros sem conclusão após reinício retornam
 o consumidor deve tratar um resultado indeterminado como tal.
 
 Cada supervisor mantém locks exclusivos no workspace e no cgroup
-delegado. Na inicialização, verifica que não existem workspaces ou
-cgroups residuais de instâncias. Recursos cuja liberação não pode ser
-confirmada bloqueiam a inicialização; a remoção exige reconciliação pelo
-operador. O serviço local pode voltar a operar quando os recursos da
-instância anterior estiverem comprovadamente ausentes. O frontend
+delegado. A inicialização recupera recursos de sandboxes com e sem rede
+que tenham vínculo persistido com esse cgroup. Recursos com ownership ou
+liberação incertos bloqueiam a inicialização e exigem reconciliação pelo
+operador. Veja [recuperação após crash](phase-12-recovery.md). O frontend
 desliga suas admissões e drena HTTP por até 5 s antes de cancelar o
 restante. O supervisor usa mais 30 s para parar instâncias; timeout
 ou cleanup incompleto é reportado como falha. O cgroup da unidade

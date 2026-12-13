@@ -194,7 +194,7 @@ func checkFixtureTraffic(t *testing.T, uplink fixtureUplink) {
 		Block: h.Block(0), Host: h,
 		Policy: Policy{Allow: []netip.Prefix{netip.MustParsePrefix(allowedIP + "/31")}, DNS: netip.MustParseAddr(dnsIP)},
 	}
-	instance, err := Prepare(t.Context(), lease, 65534, 65534)
+	instance, err := Prepare(t.Context(), lease, 65534, 65534, networkFixtureWorkspace(t))
 	if instance != nil {
 		closeNetworkFixture(t, instance.Release)
 	}

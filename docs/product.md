@@ -128,9 +128,8 @@ consumidor, idempotência, streaming, expiração e comportamento após
 desconexão estão definidos e implementados (Fases 8–10), assim como imagens
 de guest, kernel/rootfs e o protocolo vsock do Guest Agent.
 
-Permanecem planejadas o hardening de produção (Fase 12: crash recovery,
-reconciliação de órfãos, testes adversariais, proteção contra abuso e
-observabilidade) e a performance guiada por medições (Fase 13: snapshots,
-warm pools, latências e benchmarks de capacidade). O [roadmap](roadmap.md)
-define a sequência; a próxima entrega é concluir a integração Next.js
-(Fase 11) no consumidor externo.
+O hardening de produção (Fase 12) começou pela recuperação de sandboxes
+com e sem rede após queda do supervisor. A Fase 13 mantém o foco em performance
+guiada por medições, incluindo snapshots, warm pools, latências e benchmarks
+de capacidade. A integração Next.js (Fase 11) segue no consumidor externo.
+Veja o [roadmap](roadmap.md) para o estado de cada entrega.

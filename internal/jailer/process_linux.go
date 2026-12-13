@@ -52,7 +52,7 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 	// Terminal signals belong to the foreground owner. The supervisor
 	// signals its child explicitly after the owner's cancellation.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	if err := startChild(cmd, group); err != nil {
 		return noChild(ctx, p, err)
 	}
 	p.child = cmd.Process
@@ -70,6 +70,24 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 		return rollback(ctx, p, err)
 	}
 	return p, nil
+}
+
+func startChild(cmd *exec.Cmd, group *cgroup) error {
+	if group == nil {
+		return cmd.Start()
+	}
+	dir, err := group.leaf.Open(".")
+	if err != nil {
+		return fmt.Errorf("open jailer cgroup for launch: %w", err)
+	}
+	// Atomic placement keeps the jailer in its leaf even if the supervisor
+	// dies before the jailer can write its own PID to cgroup.procs.
+	cmd.SysProcAttr.UseCgroupFD = true
+	cmd.SysProcAttr.CgroupFD = int(dir.Fd()) // #nosec G115 -- os.File returns an open Linux file descriptor.
+	err = cmd.Start()
+	// A successful Start always transfers the child to the reaper.
+	_ = dir.Close()
+	return err
 }
 
 func prepareProcess(ctx context.Context, c *Config) (*Process, *cgroup, error) {
@@ -102,15 +120,20 @@ func prepareProcess(ctx context.Context, c *Config) (*Process, *cgroup, error) {
 		return p, nil, fmt.Errorf("prepare jailed files: %w", err)
 	}
 	if c.Network != nil {
-		if err := prepareNetwork(ctx, c, p); err != nil {
+		if err := prepareNetwork(ctx, c, p, w); err != nil {
 			return p, group, err
 		}
 	}
 	return p, group, nil
 }
 
-func prepareNetwork(ctx context.Context, c *Config, p *Process) error {
-	network, err := guestnet.Prepare(ctx, *c.Network, c.UID, c.GID)
+func prepareNetwork(ctx context.Context, c *Config, p *Process, w workspace) error {
+	root, err := w.base.OpenRoot(w.id)
+	if err != nil {
+		return fmt.Errorf("open workspace for guest network: %w", err)
+	}
+	network, err := guestnet.Prepare(ctx, *c.Network, c.UID, c.GID, root)
+	err = errors.Join(err, root.Close())
 	if network != nil {
 		previous := p.release
 		p.release = func() error {

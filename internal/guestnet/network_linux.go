@@ -39,7 +39,7 @@ type Instance struct {
 // Prepare acquires network resources with the host link down until all filters
 // and routes are installed. A non-nil result always belongs to the caller,
 // including on failure, so rollback can retain and retry cleanup.
-func Prepare(ctx context.Context, lease Lease, uid, gid uint32) (*Instance, error) {
+func Prepare(ctx context.Context, lease Lease, uid, gid uint32, workspace *os.Root) (*Instance, error) {
 	if err := lease.validate(); err != nil {
 		return nil, err
 	}
@@ -49,11 +49,14 @@ func Prepare(ctx context.Context, lease Lease, uid, gid uint32) (*Instance, erro
 	if err := checkForwarding(); err != nil {
 		return nil, err
 	}
+	token := strings.ToLower(rand.Text())
+	if err := saveRecovery(workspace, token, lease.Block); err != nil {
+		return nil, fmt.Errorf("record guest network ownership: %w", err)
+	}
 	host, err := netlink.NewHandle(unix.NETLINK_ROUTE)
 	if err != nil {
 		return nil, err
 	}
-	token := strings.ToLower(rand.Text())
 	instance := &Instance{ns: netns.None(), host: host, link: "jj" + token[:12], owner: "jj_" + token, guestIP: lease.address(2)}
 	if err := host.SetSocketTimeout(netlinkTimeout); err != nil {
 		return instance, err

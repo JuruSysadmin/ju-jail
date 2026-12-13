@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,7 +105,7 @@ func serveSupervisor(ctx context.Context, cfg SupervisorConfig, logger *slog.Log
 		return fmt.Errorf("open supervisor state: %w", err)
 	}
 	defer func() { failure = errors.Join(failure, records.close()) }()
-	if err := cfg.checkEmpty(); err != nil {
+	if err := cfg.reconcile(ctx, cgroup, records, logger); err != nil {
 		return fmt.Errorf("supervisor startup requires reconciled resources: %w", err)
 	}
 	api, err := cfg.newSupervisor(records, logger)
@@ -300,37 +299,6 @@ func checkPrivateDirectory(path string) error {
 	return nil
 }
 
-func (cfg SupervisorConfig) checkEmpty() error {
-	files, err := os.ReadDir(cfg.Workspace)
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		if file.Name() != stateDirectory && (file.Name() != ".socket-generation" || !file.Type().IsRegular()) {
-			return errors.New("workspace still contains instance resources")
-		}
-	}
-	groups, err := os.ReadDir(cfg.Cgroup)
-	if err != nil {
-		return err
-	}
-	for _, group := range groups {
-		if group.IsDir() && group.Name() != workerCgroup {
-			return errors.New("delegated cgroup still contains instance groups")
-		}
-	}
-	procs, err := os.ReadFile(filepath.Join(cfg.Cgroup, workerCgroup, "cgroup.procs")) // #nosec G304 -- operator-supplied dedicated cgroup path.
-	if err != nil {
-		return err
-	}
-	for _, pid := range strings.Fields(string(procs)) {
-		if pid == strconv.Itoa(os.Getpid()) {
-			return nil
-		}
-	}
-	return errors.New("supervisor must belong to the delegated runner subgroup")
-}
-
 func (cfg SupervisorConfig) newSupervisor(records *ledger, logger *slog.Logger) (*supervisor, error) {
 	templates, err := cfg.loadTemplates()
 	if err != nil {
@@ -508,6 +476,7 @@ func (cfg SupervisorConfig) bindManager(templates map[string]loadedTemplate, m *
 	}
 	return &supervisor{
 		records: records, templates: templates, maxTTL: cfg.MaxTTL, authMode: cfg.AuthMode, principals: principals, logger: logger,
+		recoveryCgroup: cfg.Cgroup,
 		lookup: func(id string) (session, bool) {
 			s, ok := m.Lookup(id)
 			if !ok {
