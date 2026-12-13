@@ -109,6 +109,11 @@ func (p Profile) VCPUs() uint8 { return p.cpus }
 
 func (p Profile) MemoryMiB() uint64 { return p.memory }
 
+// BootArtifactBytes is the space for one private copy of the kernel and disk.
+func (p Profile) BootArtifactBytes() uint64 {
+	return uint64(p.kernel.Size + p.rootFS.Size) // #nosec G115 -- the manifest parser validates both sizes as positive and bounded.
+}
+
 func validCPUs(cpus uint8) bool {
 	return cpus >= 1 && cpus <= 32
 }

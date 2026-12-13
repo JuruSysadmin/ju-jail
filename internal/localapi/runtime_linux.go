@@ -77,6 +77,7 @@ type SupervisorConfig struct {
 	GuestUID         uint32           `json:"guest_uid"`
 	GuestGID         uint32           `json:"guest_gid"`
 	MaxSandboxes     int              `json:"max_sandboxes"`
+	MinFreeDiskMiB   uint64           `json:"min_free_disk_mib,omitempty"`
 	DefaultTTL       int              `json:"default_ttl_seconds"`
 	MaxTTL           int              `json:"max_ttl_seconds"`
 	Network          *NetworkConfig   `json:"network,omitempty"`
@@ -141,6 +142,8 @@ func serveSupervisor(ctx context.Context, cfg SupervisorConfig, logger *slog.Log
 			api.transfers.sweep(last, true)
 		}()
 	}
+	stopMonitoring := api.disk.monitor(ctx, logger)
+	defer stopMonitoring()
 	api.ready.Store(true)
 	onReady()
 	err = serveHTTP(ctx, listener, api.handler(), api.quiesce, logger, nil)
@@ -188,6 +191,9 @@ func (cfg SupervisorConfig) validate() error {
 	}
 	if !cfg.validLimits() {
 		return errors.New("invalid sandbox count or TTL")
+	}
+	if cfg.MinFreeDiskMiB > ^uint64(0)>>20 {
+		return errors.New("min_free_disk_mib exceeds the supported range")
 	}
 	if cfg.Network != nil {
 		if _, err := cfg.networkCapacity(); err != nil {
@@ -332,7 +338,11 @@ func (cfg SupervisorConfig) newSupervisor(records *ledger, logger *slog.Logger) 
 	if err != nil {
 		return nil, err
 	}
-	return cfg.bindManager(templates, manager, records, logger), nil
+	api := cfg.bindManager(templates, manager, records, logger)
+	if err := api.disk.configureCopies(cfg.Firecracker, templates); err != nil {
+		return nil, err
+	}
+	return api, nil
 }
 
 func (cfg SupervisorConfig) loadTemplates() (map[string]loadedTemplate, error) {
@@ -476,7 +486,7 @@ func (cfg SupervisorConfig) bindManager(templates map[string]loadedTemplate, m *
 	}
 	return &supervisor{
 		records: records, templates: templates, maxTTL: cfg.MaxTTL, authMode: cfg.AuthMode, principals: principals, logger: logger,
-		recoveryCgroup: cfg.Cgroup,
+		recoveryCgroup: cfg.Cgroup, disk: newDiskGuard(cfg),
 		lookup: func(id string) (session, bool) {
 			s, ok := m.Lookup(id)
 			if !ok {
@@ -486,6 +496,9 @@ func (cfg SupervisorConfig) bindManager(templates map[string]loadedTemplate, m *
 		},
 		start: func(ctx context.Context, id string, launch launchSpec) (time.Time, error) {
 			s, _, err := m.Start(ctx, cfg.spec(templates[launch.TemplateID], id, launch))
+			if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+				return time.Time{}, errors.Join(&sandbox.CapacityError{Resource: "workspace disk"}, err)
+			}
 			if err != nil {
 				return time.Time{}, err
 			}

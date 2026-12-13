@@ -142,7 +142,7 @@ func (l *ledger) healthy() bool {
 
 // begin persists the reservation before any VM is admitted. Pending records
 // loaded after a crash represent unknown outcomes and cannot be replayed.
-func (l *ledger) begin(owner, key string, launch launchSpec, active func(string) (session, bool)) (string, creation, bool, error) {
+func (l *ledger) begin(owner, key string, launch launchSpec, active func(string) (session, bool), beforeWrite func(string) error) (string, creation, bool, error) {
 	material := key
 	if owner != "" {
 		material = owner + "\x00" + key
@@ -171,6 +171,11 @@ func (l *ledger) begin(owner, key string, launch launchSpec, active func(string)
 		entry.NetworkRecoveryCgroup = launch.recoveryCgroup
 	} else {
 		entry.RecoveryCgroup = launch.recoveryCgroup
+	}
+	if beforeWrite != nil {
+		if err := beforeWrite(entry.ID); err != nil {
+			return "", creation{}, false, err
+		}
 	}
 	l.entries[hash], l.pending[hash] = entry, true
 	return hash, entry, true, l.save()

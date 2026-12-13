@@ -127,6 +127,12 @@ Testes unitários em `internal/access` e `internal/localapi` cobrem JWT
 sintético; o caminho completo Access→Tunnel→origin exige a conta do
 operador.
 
+## Pressão de disco
+
+O supervisor monitora os volumes de templates e workspaces e limita novas
+criações quando falta espaço para copiar o rootfs e manter a margem de
+operação. Veja [os limites e eventos no journal](phase-12-disk.md).
+
 ## Shutdown e recuperação
 
 O systemd sinaliza o supervisor primeiro (`KillMode=mixed`); ele drena

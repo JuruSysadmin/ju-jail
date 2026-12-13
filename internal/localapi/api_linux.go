@@ -156,6 +156,7 @@ type supervisor struct {
 	authMode       string
 	principals     map[string]access.Principal
 	transfers      *transfers
+	disk           *diskGuard
 	admission      sync.Mutex
 	ready          atomic.Bool
 	maxTTL         int

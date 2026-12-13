@@ -48,6 +48,9 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, entry, start, err := s.begin(principal.ID, key[0], launch)
+	if start && s.disk != nil {
+		defer s.disk.release(entry.ID)
+	}
 	if err != nil {
 		writeError(w, err)
 		return
@@ -89,7 +92,12 @@ func (s *supervisor) begin(owner, key string, launch launchSpec) (string, creati
 	if !s.ready.Load() {
 		return "", creation{}, false, errUnavailable
 	}
-	return s.records.begin(owner, key, launch, s.lookup)
+	return s.records.begin(owner, key, launch, s.lookup, func(id string) error {
+		if s.disk == nil {
+			return nil
+		}
+		return s.disk.reserve(id, s.disk.copyBytes(s.templates[launch.TemplateID]))
+	})
 }
 
 func (s *supervisor) quiesce() {
