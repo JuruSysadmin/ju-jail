@@ -1,6 +1,6 @@
 //go:build linux
 
-// Package localapi exposes the operator's offline sandbox profile over local HTTP.
+// Package localapi exposes the operator's sandbox HTTP API over a local socket.
 package localapi
 
 import (
@@ -32,13 +32,23 @@ const (
 )
 
 var (
-	idPattern  = regexp.MustCompile(`^j[a-z2-7]{26}$`)
-	keyPattern = regexp.MustCompile(`^[a-zA-Z0-9._~-]{1,128}$`)
+	idPattern         = regexp.MustCompile(`^j[a-z2-7]{26}$`)
+	keyPattern        = regexp.MustCompile(`^[a-zA-Z0-9._~-]{1,128}$`)
+	templateIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 )
 
 type createRequest struct {
-	Profile string `json:"profile"`
-	TTL     int    `json:"ttl_seconds,omitempty"`
+	TemplateID string  `json:"template_id"`
+	TTL        int     `json:"ttl_seconds,omitempty"`
+	VCPUCount  *uint8  `json:"vcpu_count,omitempty"`
+	MemoryMiB  *uint64 `json:"memory_mib,omitempty"`
+}
+
+type launchSpec struct {
+	TemplateID string
+	TTL        int
+	VCPUs      uint8
+	MemoryMiB  uint64
 }
 
 type sandboxReply struct {
@@ -136,8 +146,9 @@ type streamOperations interface {
 }
 
 type supervisor struct {
-	start      func(context.Context, string, time.Duration) (time.Time, error)
+	start      func(context.Context, string, launchSpec) (time.Time, error)
 	lookup     func(string) (session, bool)
+	templates  map[string]loadedTemplate
 	records    *ledger
 	logger     *slog.Logger
 	authMode   string

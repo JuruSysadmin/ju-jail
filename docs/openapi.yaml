@@ -389,16 +389,30 @@ components:
     CreateSandbox:
       type: object
       additionalProperties: false
-      required: [profile]
+      required: [template_id]
       properties:
-        profile:
+        template_id:
           type: string
-          enum: [offline]
+          minLength: 1
+          maxLength: 64
+          pattern: '^[a-z][a-z0-9_-]{0,63}$'
+          description: Operator-approved template id installed on the Runtime host.
         ttl_seconds:
           type: integer
           minimum: 0
           maximum: 86400
           description: Zero uses the operator default. The configured maximum also applies.
+        vcpu_count:
+          type: integer
+          minimum: 1
+          maximum: 32
+          description: Defaults to the template vcpu_count. Must be within 1..max_vcpu_count.
+        memory_mib:
+          type: integer
+          minimum: 128
+          maximum: 32768
+          multipleOf: 128
+          description: Defaults to the template memory_mib. Must be within memory_mib..max_memory_mib.
     Sandbox:
       type: object
       required: [id, state]

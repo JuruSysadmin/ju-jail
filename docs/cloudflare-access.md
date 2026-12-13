@@ -158,6 +158,7 @@ const sandbox = await Sandbox.create({
     clientId: process.env.CF_ACCESS_CLIENT_ID!,
     clientSecret: process.env.CF_ACCESS_CLIENT_SECRET!,
   },
+  templateId: "base",
   ttlSeconds: 300,
 });
 ```

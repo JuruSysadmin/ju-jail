@@ -19,7 +19,7 @@ func TestFirstBootProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := ReadProfile(strings.NewReader(strings.Replace(string(raw), `"networking": false`, `"networking": true`, 1))); err == nil {
-		t.Fatal("accepted networking in first boot profile")
+		t.Fatal("accepted networking without guest_agent_network")
 	}
 	spec := Spec{
 		ID: "first-boot", UID: 943, GID: 943,

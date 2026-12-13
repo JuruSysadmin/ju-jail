@@ -10,6 +10,7 @@ DynamicUser=yes
 LoadCredential=tunnel-token:${CONFIG_DIR}/tunnel-token
 ExecStart=${PREFIX}/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel-token
 Restart=on-failure
+RestartSec=15s
 
 [Install]
 WantedBy=multi-user.target

@@ -121,8 +121,12 @@ func smokeConfig(t *testing.T) SupervisorConfig {
 	return SupervisorConfig{
 		AuthMode: access.ModeLocal,
 		Cgroup:   os.Getenv("JU_JAIL_BOOT_CGROUP_ROOT"), Workspace: workspace,
-		Socket: filepath.Join(path, "api.sock"), Manifest: manifest,
-		Kernel: os.Getenv("JU_JAIL_BOOT_KERNEL"), RootFS: os.Getenv("JU_JAIL_AGENT_ROOTFS"),
+		Socket: filepath.Join(path, "api.sock"),
+		Templates: []TemplateConfig{{
+			ID: "base", Manifest: manifest,
+			Kernel: os.Getenv("JU_JAIL_BOOT_KERNEL"), RootFS: os.Getenv("JU_JAIL_AGENT_ROOTFS"),
+			VCPUCount: 1, MemoryMiB: 256, MaxVCPUCount: 1, MaxMemoryMiB: 256,
+		}},
 		Firecracker: os.Getenv("JU_JAIL_SMOKE_FIRECRACKER"), Jailer: os.Getenv("JU_JAIL_SMOKE_JAILER"),
 		GuestUID: smokeUID(t, "JU_JAIL_SMOKE_UID"), GuestGID: smokeUID(t, "JU_JAIL_SMOKE_GID"),
 		FrontendUID: smokeUID(t, "JU_JAIL_API_UID"), FrontendGID: smokeUID(t, "JU_JAIL_API_GID"),
@@ -298,7 +302,7 @@ func runAPISmoke(t *testing.T, ctx context.Context, host string, cfg SupervisorC
 
 func createRealSandbox(t *testing.T, ctx context.Context, client *http.Client, host, key string, ttl int) string {
 	t.Helper()
-	body := fmt.Sprintf(`{"profile":"offline","ttl_seconds":%d}`, ttl)
+	body := fmt.Sprintf(`{"template_id":"base","ttl_seconds":%d}`, ttl)
 	res := request(t, ctx, client, "POST", host+"/v1/sandboxes", "application/json", key, strings.NewReader(body))
 	defer closeSmokeResponse(t, res)
 	if res.StatusCode != http.StatusCreated {

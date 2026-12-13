@@ -102,3 +102,12 @@ deploy_subst() {
   envsubst '${PREFIX} ${CONFIG_DIR} ${STATE_DIR} ${IMAGES_DIR} ${WORKSPACE} ${SOCKET_PATH} ${CGROUP_PATH} ${GUEST_UID} ${GUEST_GID} ${API_USER} ${API_LISTEN} ${API_HOSTNAME} ${ACCESS_TEAM_DOMAIN} ${ACCESS_TEAM_NAME} ${ACCESS_AUDIENCE} ${ACCESS_SERVICE_IDENTITY} ${PRINCIPAL_ID} ${MAX_SANDBOXES} ${DEFAULT_TTL_SECONDS} ${MAX_TTL_SECONDS} ${FIRECRACKER} ${JAILER} ${R2_OBJECT_PREFIX} ${R2_MAX_AGE_SECONDS} ${STATE_DIRECTORY} ${TUNNEL_HOSTNAME}' \
     <"$src" >"$dst"
 }
+
+deploy_install_file() {
+  local src=$1 dst=$2 mode=$3
+  if [[ -e $dst ]] && [[ $(realpath -- "$src") == $(realpath -- "$dst") ]]; then
+    chmod -- "$mode" "$dst"
+    return 0
+  fi
+  install -o root -g root -m "$mode" "$src" "$dst"
+}

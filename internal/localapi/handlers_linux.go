@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"time"
 
 	"runner/internal/access"
 	"runner/internal/sandbox"
@@ -43,11 +42,12 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if input.Profile != "offline" || input.TTL < 0 || input.TTL > s.maxTTL {
-		writeError(w, errInput)
+	launch, err := s.resolveLaunch(input)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	hash, entry, start, err := s.begin(principal.ID, key[0], input.TTL)
+	hash, entry, start, err := s.begin(principal.ID, key[0], launch)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -58,13 +58,35 @@ func (s *supervisor) create(w http.ResponseWriter, r *http.Request) {
 	writeCreation(w, entry)
 }
 
-func (s *supervisor) begin(owner, key string, ttl int) (string, creation, bool, error) {
+func (s *supervisor) resolveLaunch(input createRequest) (launchSpec, error) {
+	if !templateIDPattern.MatchString(input.TemplateID) || input.TTL < 0 || input.TTL > s.maxTTL {
+		return launchSpec{}, errInput
+	}
+	tmpl, ok := s.templates[input.TemplateID]
+	if !ok {
+		return launchSpec{}, errInput
+	}
+	cpus := tmpl.VCPUCount
+	if input.VCPUCount != nil {
+		cpus = *input.VCPUCount
+	}
+	memory := tmpl.MemoryMiB
+	if input.MemoryMiB != nil {
+		memory = *input.MemoryMiB
+	}
+	if cpus < 1 || cpus > tmpl.MaxVCPUCount || memory < tmpl.MemoryMiB || memory > tmpl.MaxMemoryMiB || memory%128 != 0 {
+		return launchSpec{}, errInput
+	}
+	return launchSpec{TemplateID: tmpl.ID, TTL: input.TTL, VCPUs: cpus, MemoryMiB: memory}, nil
+}
+
+func (s *supervisor) begin(owner, key string, launch launchSpec) (string, creation, bool, error) {
 	s.admission.Lock()
 	defer s.admission.Unlock()
 	if !s.ready.Load() {
 		return "", creation{}, false, errUnavailable
 	}
-	return s.records.begin(owner, key, ttl, s.lookup)
+	return s.records.begin(owner, key, launch, s.lookup)
 }
 
 func (s *supervisor) quiesce() {
@@ -74,7 +96,9 @@ func (s *supervisor) quiesce() {
 }
 
 func (s *supervisor) provision(r *http.Request, key string, entry creation) creation {
-	expires, err := s.start(r.Context(), entry.ID, time.Duration(entry.TTL)*time.Second)
+	expires, err := s.start(r.Context(), entry.ID, launchSpec{
+		TemplateID: entry.TemplateID, TTL: entry.TTL, VCPUs: entry.VCPUs, MemoryMiB: entry.MemoryMiB,
+	})
 	entry.Expires, entry.Status = expires, http.StatusCreated
 	if err != nil {
 		f := classify(err)

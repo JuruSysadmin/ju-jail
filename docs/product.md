@@ -50,6 +50,7 @@ import { Sandbox } from "@ju-jail2/sdk";
 
 const sandbox = await Sandbox.create({
   baseUrl: "http://127.0.0.1:8080",
+  templateId: "base",
   ttlSeconds: 60,
 });
 

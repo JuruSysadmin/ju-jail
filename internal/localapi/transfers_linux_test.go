@@ -281,7 +281,7 @@ func TestTransferHTTPAuthorizationAndCommit(t *testing.T) {
 		return res.Body.Bytes()
 	}
 	var created sandboxReply
-	encoded := post(http.MethodPost, "/v1/sandboxes", "alice", "create", []byte(`{"profile":"offline"}`), http.StatusCreated)
+	encoded := post(http.MethodPost, "/v1/sandboxes", "alice", "create", []byte(`{"template_id":"base"}`), http.StatusCreated)
 	if err := json.Unmarshal(encoded, &created); err != nil {
 		t.Fatal(err)
 	}

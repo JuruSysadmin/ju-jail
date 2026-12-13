@@ -9,7 +9,7 @@ configuração remota está em [Cloudflare Access](cloudflare-access.md).
 ## Contrato
 
 O documento [OpenAPI 3.0.4](openapi.yaml) descreve as rotas, tipos e erros.
-O perfil `offline` mantém o guest sem rede. O operador provisiona o
+Os templates instalados no supervisor mantêm o guest sem rede. O operador provisiona o
 perfil e a capacidade de CPU, memória e armazenamento. O consumidor
 recebe um ID sem significado fora da sua instância.
 
@@ -65,9 +65,17 @@ arquivo de propriedade root protegido contra escrita por terceiros.
   "socket": "/run/ju-jail/supervisor.sock",
   "workspace": "/var/lib/ju-jail/work",
   "cgroup": "/sys/fs/cgroup/system.slice/ju-jail-supervisor.service",
-  "manifest": "/etc/ju-jail/guest-boot-artifacts.json",
-  "kernel": "/var/lib/ju-jail/artifacts/vmlinux",
-  "rootfs": "/var/lib/ju-jail/artifacts/guest-rootfs.ext4",
+  "templates": [{
+    "id": "base",
+    "manifest": "/var/lib/ju-jail/images/guest-boot-artifacts.json",
+    "kernel": "/var/lib/ju-jail/images/vmlinux",
+    "rootfs": "/var/lib/ju-jail/images/guest-rootfs.ext4",
+    "vcpu_count": 1,
+    "memory_mib": 256,
+    "max_vcpu_count": 1,
+    "max_memory_mib": 256,
+    "networking": false
+  }],
   "firecracker": "/opt/ju-jail/firecracker/v1.17.0/firecracker",
   "jailer": "/opt/ju-jail/firecracker/v1.17.0/jailer",
   "frontend_uid": 944,

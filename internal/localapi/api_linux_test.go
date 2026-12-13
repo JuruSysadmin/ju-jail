@@ -110,7 +110,12 @@ func newTestSupervisor(t *testing.T) (*supervisor, *testGuest) {
 	var instanceID string
 	s := &supervisor{
 		records: records, maxTTL: 60, authMode: access.ModeLocal,
-		start: func(_ context.Context, id string, _ time.Duration) (time.Time, error) {
+		templates: map[string]loadedTemplate{
+			"base": {
+				ID: "base", VCPUCount: 1, MemoryMiB: 256, MaxVCPUCount: 1, MaxMemoryMiB: 256,
+			},
+		},
+		start: func(_ context.Context, id string, _ launchSpec) (time.Time, error) {
 			lock.Lock()
 			defer lock.Unlock()
 			if instanceID != "" {
@@ -156,7 +161,7 @@ func TestCloudflarePrincipalScopeAndOwnership(t *testing.T) {
 		s.handler().ServeHTTP(response, req)
 		return response
 	}
-	created := request(http.MethodPost, "/v1/sandboxes", "service-a", `{"profile":"offline","ttl_seconds":15}`)
+	created := request(http.MethodPost, "/v1/sandboxes", "service-a", `{"template_id":"base","ttl_seconds":15}`)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", created.Code, created.Body.String())
 	}
@@ -308,7 +313,7 @@ func jsonRequest[T problem | sandboxReply | sandbox.Result](t *testing.T, front 
 func createTestGuest(t *testing.T, front *httptest.Server) sandboxReply {
 	t.Helper()
 	var result sandboxReply
-	jsonRequest(t, front, "POST", "/v1/sandboxes", "create-1", `{"profile":"offline","ttl_seconds":60}`, 201, &result)
+	jsonRequest(t, front, "POST", "/v1/sandboxes", "create-1", `{"template_id":"base","ttl_seconds":60}`, 201, &result)
 	if !idPattern.MatchString(result.ID) || result.State != "ready" || result.ExpiresAt.IsZero() {
 		t.Fatalf("creation result = %+v", result)
 	}
@@ -325,7 +330,7 @@ func TestEndToEndLocalAPI(t *testing.T) {
 		t.Fatal("idempotent replay changed creation result")
 	}
 	var conflict problem
-	jsonRequest(t, front, "POST", "/v1/sandboxes", "create-1", `{"profile":"offline","ttl_seconds":5}`, 409, &conflict)
+	jsonRequest(t, front, "POST", "/v1/sandboxes", "create-1", `{"template_id":"base","ttl_seconds":5}`, 409, &conflict)
 	if conflict.Code != "idempotency_conflict" {
 		t.Fatalf("wrong problem: %+v", conflict)
 	}

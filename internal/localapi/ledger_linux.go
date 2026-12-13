@@ -26,13 +26,16 @@ const (
 )
 
 type creation struct {
-	ID      string    `json:"id"`
-	Owner   string    `json:"owner,omitempty"`
-	TTL     int       `json:"ttl"`
-	Started time.Time `json:"started"`
-	Expires time.Time `json:"expires,omitzero"`
-	Status  int       `json:"status,omitempty"`
-	Code    string    `json:"code,omitempty"`
+	ID         string    `json:"id"`
+	Owner      string    `json:"owner,omitempty"`
+	TemplateID string    `json:"template_id"`
+	TTL        int       `json:"ttl"`
+	VCPUs      uint8     `json:"vcpu_count"`
+	MemoryMiB  uint64    `json:"memory_mib"`
+	Started    time.Time `json:"started"`
+	Expires    time.Time `json:"expires,omitzero"`
+	Status     int       `json:"status,omitempty"`
+	Code       string    `json:"code,omitempty"`
 }
 
 type ledger struct {
@@ -95,8 +98,14 @@ func (l *ledger) load() error {
 	return nil
 }
 
+func (entry creation) validResources() bool {
+	return templateIDPattern.MatchString(entry.TemplateID) && entry.VCPUs >= 1 &&
+		entry.MemoryMiB >= 128 && entry.MemoryMiB%128 == 0
+}
+
 func (entry creation) valid() bool {
-	if !idPattern.MatchString(entry.ID) || entry.Started.IsZero() || entry.TTL < 0 || entry.TTL > 86400 {
+	if !idPattern.MatchString(entry.ID) || entry.Started.IsZero() || entry.TTL < 0 || entry.TTL > 86400 ||
+		!entry.validResources() {
 		return false
 	}
 	switch entry.Status {
@@ -121,7 +130,7 @@ func (l *ledger) healthy() bool {
 
 // begin persists the reservation before any VM is admitted. Pending records
 // loaded after a crash represent unknown outcomes and cannot be replayed.
-func (l *ledger) begin(owner, key string, ttl int, active func(string) (session, bool)) (string, creation, bool, error) {
+func (l *ledger) begin(owner, key string, launch launchSpec, active func(string) (session, bool)) (string, creation, bool, error) {
 	material := key
 	if owner != "" {
 		material = owner + "\x00" + key
@@ -136,12 +145,15 @@ func (l *ledger) begin(owner, key string, ttl int, active func(string) (session,
 	now := time.Now().UTC()
 	l.prune(now, active)
 	if entry, ok := l.entries[hash]; ok {
-		return hash, entry, false, l.replayError(hash, ttl, entry)
+		return hash, entry, false, l.replayError(hash, launch, entry)
 	}
 	if len(l.entries) == maxRecords {
 		return "", creation{}, false, &sandboxLedgerFull
 	}
-	entry := creation{ID: "j" + strings.ToLower(rand.Text()), Owner: owner, TTL: ttl, Started: now}
+	entry := creation{
+		ID: "j" + strings.ToLower(rand.Text()), Owner: owner, TemplateID: launch.TemplateID,
+		TTL: launch.TTL, VCPUs: launch.VCPUs, MemoryMiB: launch.MemoryMiB, Started: now,
+	}
 	l.entries[hash], l.pending[hash] = entry, true
 	return hash, entry, true, l.save()
 }
@@ -167,9 +179,10 @@ func (l *ledger) prune(now time.Time, active func(string) (session, bool)) {
 	}
 }
 
-func (l *ledger) replayError(hash string, ttl int, entry creation) error {
+func (l *ledger) replayError(hash string, launch launchSpec, entry creation) error {
 	switch {
-	case entry.TTL != ttl:
+	case entry.TTL != launch.TTL || entry.TemplateID != launch.TemplateID ||
+		entry.VCPUs != launch.VCPUs || entry.MemoryMiB != launch.MemoryMiB:
 		return errConflict
 	case l.pending[hash]:
 		return errPending

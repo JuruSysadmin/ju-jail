@@ -47,6 +47,10 @@ func (p Profile) SupportsLocalAPI() bool {
 	return p.agentExec && p.agentFiles && p.agentStreams
 }
 
+func (p Profile) SupportsNetworking() bool {
+	return p.agentNetwork
+}
+
 type digest struct {
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size_bytes"`
@@ -82,14 +86,35 @@ func ReadProfile(r io.Reader) (Profile, error) {
 	}
 	c := m.Configuration
 	if c.Architecture != "x86_64" || c.Firecracker != "1.17.0" || c.Jailer != "1.17.0" ||
-		c.CPUs != 1 || c.Memory != 256 || c.Networking == nil || *c.Networking {
-		return Profile{}, errors.New("manifest does not match the first boot profile")
+		!validCPUs(c.CPUs) || !validMemory(c.Memory) || c.Networking == nil {
+		return Profile{}, errors.New("manifest does not match an approved guest profile")
+	}
+	if *c.Networking && !c.AgentNetwork {
+		return Profile{}, errors.New("networked guest profile requires guest_agent_network")
 	}
 	if !validGuestCapabilities(c.AgentProtocol, c.AgentExec, c.AgentFiles || c.AgentNetwork) || (c.AgentStreams && !c.AgentFiles) {
 		return Profile{}, errors.New("unsupported guest image protocol version")
 	}
 	p := Profile{cpus: c.CPUs, memory: c.Memory, agent: c.AgentProtocol != 0, agentExec: c.AgentExec, agentFiles: c.AgentFiles, agentStreams: c.AgentStreams, agentNetwork: c.AgentNetwork}
 	return p.selectArtifacts(m.Artifacts)
+}
+
+func (p Profile) WithResources(cpus uint8, memoryMiB uint64) Profile {
+	p.cpus = cpus
+	p.memory = memoryMiB
+	return p
+}
+
+func (p Profile) VCPUs() uint8 { return p.cpus }
+
+func (p Profile) MemoryMiB() uint64 { return p.memory }
+
+func validCPUs(cpus uint8) bool {
+	return cpus >= 1 && cpus <= 32
+}
+
+func validMemory(memoryMiB uint64) bool {
+	return memoryMiB >= 128 && memoryMiB <= 32768 && memoryMiB%128 == 0
 }
 
 func validGuestCapabilities(protocol uint16, exec, needsExec bool) bool {
@@ -137,14 +162,15 @@ func (p Profile) selectArtifacts(artifacts []manifestArtifact) (Profile, error) 
 }
 
 func (p Profile) valid() bool {
-	return p.cpus == 1 && p.memory == 256 && p.kernel.Size > 0 && p.kernel.Size <= 128<<20 &&
+	return validCPUs(p.cpus) && validMemory(p.memory) &&
+		p.kernel.Size > 0 && p.kernel.Size <= 128<<20 &&
 		p.rootFS.Size == 1<<30 && validSHA256(p.kernel.SHA256) && validSHA256(p.rootFS.SHA256) &&
 		validSHA256(p.vmm) && validSHA256(p.jailer)
 }
 
 func (s Spec) validate() error {
 	if !s.Profile.valid() {
-		return errors.New("invalid first boot profile")
+		return errors.New("invalid guest profile")
 	}
 	if err := jailer.ValidateIdentity(s.ID, s.UID, s.GID); err != nil {
 		return err

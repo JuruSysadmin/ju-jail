@@ -49,9 +49,74 @@ supervisor=$(jq -nc \
     socket: $socket,
     workspace: $workspace,
     cgroup: $cgroup,
-    manifest: $manifest,
-    kernel: $kernel,
-    rootfs: $rootfs,
+    templates: [
+      {
+        id: "base",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 1,
+        memory_mib: 256,
+        max_vcpu_count: 1,
+        max_memory_mib: 256,
+        networking: false
+      },
+      {
+        id: "base-md",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 2,
+        memory_mib: 512,
+        max_vcpu_count: 2,
+        max_memory_mib: 512,
+        networking: false
+      },
+      {
+        id: "base-lg",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 2,
+        memory_mib: 1024,
+        max_vcpu_count: 2,
+        max_memory_mib: 1024,
+        networking: false
+      },
+      {
+        id: "base-net",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 1,
+        memory_mib: 256,
+        max_vcpu_count: 1,
+        max_memory_mib: 256,
+        networking: true
+      },
+      {
+        id: "base-net-md",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 2,
+        memory_mib: 512,
+        max_vcpu_count: 2,
+        max_memory_mib: 512,
+        networking: true
+      },
+      {
+        id: "base-net-lg",
+        manifest: $manifest,
+        kernel: $kernel,
+        rootfs: $rootfs,
+        vcpu_count: 2,
+        memory_mib: 1024,
+        max_vcpu_count: 2,
+        max_memory_mib: 1024,
+        networking: true
+      }
+    ],
     firecracker: $firecracker,
     jailer: $jailer,
     frontend_uid: 0,
@@ -62,6 +127,24 @@ supervisor=$(jq -nc \
     default_ttl_seconds: $default_ttl,
     max_ttl_seconds: $max_ttl
   }')
+
+if [[ -n ${NETWORK_UPLINK:-} ]]; then
+  : "${NETWORK_POOL:?NETWORK_POOL required when NETWORK_UPLINK is set}"
+  : "${NETWORK_DNS:?NETWORK_DNS required when NETWORK_UPLINK is set}"
+  : "${NETWORK_ALLOW:?NETWORK_ALLOW required when NETWORK_UPLINK is set}"
+  supervisor=$(jq -c \
+    --arg pool "$NETWORK_POOL" \
+    --arg uplink "$NETWORK_UPLINK" \
+    --arg dns "$NETWORK_DNS" \
+    --argjson allow "$NETWORK_ALLOW" \
+    --argjson deny "${NETWORK_DENY:-[]}" \
+    '. + {network: {pool: $pool, uplink: $uplink, dns: $dns, allow: $allow, deny: $deny}}' \
+    <<<"$supervisor")
+else
+  supervisor=$(jq -c '
+    .templates |= map(select(.networking | not))
+  ' <<<"$supervisor")
+fi
 
 if [[ -n $R2_ACCOUNT ]]; then
   supervisor=$(jq -c \

@@ -63,10 +63,10 @@ jq -e \
   '.frontend_uid = $uid | .frontend_gid = $gid' \
   "$stage/supervisor.json" >"$stage/supervisor.local.json"
 install -o root -g root -m 0600 "$stage/supervisor.local.json" "$CONFIG_DIR/supervisor.json"
-install -o root -g root -m 0600 "$TLS_CERT_SRC" "$CONFIG_DIR/tls/api.crt"
-install -o root -g root -m 0600 "$TLS_KEY_SRC" "$CONFIG_DIR/tls/api.key"
-install -o root -g root -m 0644 "$TLS_CA_SRC" "$PREFIX/tls/origin-ca.crt"
-install -o root -g root -m 0600 "$TUNNEL_TOKEN_SRC" "$CONFIG_DIR/tunnel-token"
+deploy_install_file "$TLS_CERT_SRC" "$CONFIG_DIR/tls/api.crt" 0600
+deploy_install_file "$TLS_KEY_SRC" "$CONFIG_DIR/tls/api.key" 0600
+deploy_install_file "$TLS_CA_SRC" "$PREFIX/tls/origin-ca.crt" 0644
+deploy_install_file "$TUNNEL_TOKEN_SRC" "$CONFIG_DIR/tunnel-token" 0600
 install -o root -g root -m 0644 \
   "$stage/systemd/ju-jail-api.service" \
   "$stage/systemd/ju-jail-supervisor.service" \
