@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+scripts_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 
 : "${R2_TEMPLATES_BUCKET:?}"
 : "${R2_ACCOUNT:?}"
@@ -12,6 +13,7 @@ ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
 artifacts=(vmlinux guest-rootfs.ext4 guest-boot-artifacts.json)
 
 command -v aws >/dev/null || { echo "aws CLI required" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "Python 3.11+ required" >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "sha256sum required" >&2; exit 1; }
 command -v flock >/dev/null || { echo "flock required" >&2; exit 1; }
 mkdir -p -- "$DEST"
@@ -54,6 +56,11 @@ for name in "${artifacts[@]}"; do
   aws --endpoint-url "$ENDPOINT" s3 cp \
     "s3://${R2_TEMPLATES_BUCKET}/${PREFIX}/${name}" "${staging}/${name}"
 done
+verify_options=()
+if [[ -n ${EXPECTED_MANIFEST_SHA256:-} ]]; then
+  verify_options+=(--manifest-sha256 "$EXPECTED_MANIFEST_SHA256")
+fi
+python3 "$scripts_dir/template-release.py" verify "$staging" "${verify_options[@]}" >/dev/null
 for name in "${artifacts[@]}"; do
   mv -fT -- "${staging}/${name}" "${DEST}/${name}"
 done

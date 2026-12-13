@@ -39,6 +39,9 @@ jobs:
       - name: Quality gate
         run: make check
 
+      - name: Check template release pipeline
+        run: python3 -B -m unittest discover -s scripts/tests -v
+
       - name: Check OpenAPI compatibility
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
