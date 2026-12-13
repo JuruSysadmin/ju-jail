@@ -5,17 +5,21 @@ with a TypeScript SDK for AI agent applications.
 
 ## Produto e consumidor
 
-O Ju-Jail fornecerá ambientes isolados para executar código, comandos e
+O Ju-Jail fornece ambientes isolados para executar código, comandos e
 operações de arquivos dentro de microVMs Firecracker. O consumidor principal
 é um projeto externo Next.js/TypeScript que desenvolve e orquestra agentes
-de IA. Esse consumidor poderá executar localmente ou remotamente, com acesso
+de IA. Esse consumidor pode executar localmente ou remotamente, com acesso
 autenticado ao Runtime em um host Linux com KVM. O provedor de hospedagem
 do consumidor permanece uma escolha da aplicação.
 
-A implementação atual oferece fundação Go, diagnóstico do host, cliente
-Firecracker e supervisor do jailer. A execução de workloads em sandbox,
-a Sandbox HTTP API, o SDK TypeScript e o Guest Agent estão planejados.
-As entregas e pendências de revisão são descritas no [roadmap](roadmap.md).
+A implementação atual oferece o runtime Go completo (diagnóstico do host,
+cliente Firecracker, supervisor do jailer, ciclo de vida de microVMs,
+admission e limites de recursos), o Guest Agent via virtio-vsock, a Sandbox
+HTTP API e o SDK TypeScript `@ju-jail2/sdk`, incluindo templates do operador
+com envelope de CPU/memória e acesso remoto via Cloudflare Access/Tunnel
+com transferências R2. A integração com o consumidor Next.js (Fase 11) está
+em curso no projeto externo. As entregas e pendências são descritas no
+[roadmap](roadmap.md).
 
 ## Responsabilidades
 
@@ -119,13 +123,14 @@ capabilities e endpoints privilegiados públicos ficam proibidos.
 
 ## Decisões ainda pendentes
 
-Os contratos definitivos de API e SDK, autenticação, transporte HTTP seguro,
-modelo de ownership, credenciais por consumidor, idempotência, streaming,
-expiração e comportamento após desconexão exigem desenho e revisão nas suas
-fases. Imagens de guest, kernel/rootfs, política de distribuição e protocolo
-vsock também precisam de definição antes da implementação correspondente.
+Contratos de API/SDK, autenticação, transporte, ownership, credenciais por
+consumidor, idempotência, streaming, expiração e comportamento após
+desconexão estão definidos e implementados (Fases 8–10), assim como imagens
+de guest, kernel/rootfs e o protocolo vsock do Guest Agent.
 
-A próxima entrega recomendada é concluir a revisão da confiabilidade e o
-smoke privilegiado do jailer, e então preparar o primeiro boot real em um
-recorte de lifecycle interno. O [roadmap](roadmap.md) define a sequência
-sem iniciar essas implementações neste pivot.
+Permanecem planejadas o hardening de produção (Fase 12: crash recovery,
+reconciliação de órfãos, testes adversariais, proteção contra abuso e
+observabilidade) e a performance guiada por medições (Fase 13: snapshots,
+warm pools, latências e benchmarks de capacidade). O [roadmap](roadmap.md)
+define a sequência; a próxima entrega é concluir a integração Next.js
+(Fase 11) no consumidor externo.
