@@ -27,7 +27,7 @@ e valide em hardware real quando aplicável.
 | 9 — TypeScript SDK | Cliente HTTP tipado, handles de sandbox, comandos, arquivos, erros, AbortSignal e testes | [Aprovado tecnicamente](phase-9-sdk.md); smoke SDK em KVM PASS |
 | 10 — Cloudflare Access + R2 | Service Tokens, Tunnel, JWT/JWKS, principals, scopes, ownership; transfers grandes via R2; deploy plug-and-play | Implementado. Evidência em [cloudflare-access.md](cloudflare-access.md) e [r2-transfers.md](r2-transfers.md); pacote em [`deploy/`](../deploy/) |
 | 11 — Next.js Integration | Consumo server-side do SDK para criar, executar, transferir arquivos e fechar sandboxes remotas | Em curso no consumidor externo (`ju-jail-console`) |
-| 12 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Em curso. [Recuperação](phase-12-recovery.md) |
+| 12 — Production Hardening | Crash recovery, reconciliação de órfãos, testes adversariais, exaustão, proteção contra abuso e observabilidade | Em curso. [Recuperação](phase-12-recovery.md), [carga concorrente](phase-12-load.md) |
 | 13 — Performance | Avaliação de snapshots, warm pools, latências de boot/comandos, memória e benchmarks de capacidade | Planejado, guiado por medições |
 
 As fases ordenam a ampliação das capacidades. Os controles fundamentais

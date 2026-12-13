@@ -29,16 +29,28 @@ import (
 )
 
 func TestRealLocalAPI(t *testing.T) {
+	if sdk := os.Getenv("JU_JAIL_SDK_SMOKE"); sdk != "" {
+		runRealLocalAPI(t, 1, func(t *testing.T, ctx context.Context, host string, cfg SupervisorConfig) {
+			runSDKSmoke(t, ctx, host, cfg, sdk)
+		})
+		return
+	}
+	runRealLocalAPI(t, 2, runAPISmoke)
+}
+
+func TestRealLocalAPILoad(t *testing.T) {
+	runRealLocalAPI(t, 2, runAPILoadSmoke)
+}
+
+func runRealLocalAPI(t *testing.T, maxSandboxes int, smoke func(*testing.T, context.Context, string, SupervisorConfig)) {
+	t.Helper()
 	if os.Geteuid() != 0 || os.Getenv("JU_JAIL_API_SMOKE") != "1" {
 		t.Skip("requires the privileged, network-isolated API smoke harness")
 	}
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	t.Cleanup(stop)
 	cfg := smokeConfig(t)
-	sdk := os.Getenv("JU_JAIL_SDK_SMOKE")
-	if sdk != "" {
-		cfg.MaxSandboxes = 1
-	}
+	cfg.MaxSandboxes = maxSandboxes
 	run, cancel := context.WithCancel(ctx)
 	ready, serveDone := make(chan struct{}), make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -60,11 +72,7 @@ func TestRealLocalAPI(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	host := startSmokeFrontend(t, ctx, cfg)
-	if sdk != "" {
-		runSDKSmoke(t, ctx, host, cfg, sdk)
-		return
-	}
-	runAPISmoke(t, ctx, host, cfg)
+	smoke(t, ctx, host, cfg)
 }
 
 func runSDKSmoke(t *testing.T, ctx context.Context, host string, cfg SupervisorConfig, script string) {
