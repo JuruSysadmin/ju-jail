@@ -15,7 +15,7 @@ require (
 	github.com/mdlayher/vsock v1.4.0
 	github.com/vishvananda/netlink v1.3.1
 	github.com/vishvananda/netns v0.0.5
-	golang.org/x/net v0.64.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.24.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.15.0
